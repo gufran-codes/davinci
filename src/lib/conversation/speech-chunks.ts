@@ -35,5 +35,8 @@ export function closedSpeechChunks(
 /** Complete thought boundaries only. The exact authored question may use a
  * colon or no terminal punctuation, so it has an explicit exception. */
 export function completeSpeechChunk(text: string, requiredQuestion?: string) {
-  return text === requiredQuestion || /[.!?]["'”’)]?$/.test(text);
+  return (
+    text === requiredQuestion ||
+    (/[.!?]["'”’)]?$/.test(text) && !/[.!?]["'”’)]?\s+[A-Za-z“"']/.test(text))
+  );
 }

@@ -1,0 +1,450 @@
+/* Settings and forms for the parent space: grouped inset lists in the spirit
+   of iOS / macOS Settings. Also used by ChildPreferences inside the student
+   space, so every form card here is self-contained. */
+
+.page {
+  max-width: 1040px;
+}
+
+/* ─── Groups ───────────────────────────────────────────────────── */
+.group {
+  margin-top: var(--space-10);
+}
+.group:first-of-type {
+  margin-top: 0;
+}
+.groupTitle {
+  margin: 0 0 var(--space-3) var(--space-1);
+  font: 600 var(--text-2xs) / 1.4 var(--font-text);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.childTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-2xl);
+}
+.childAvatar {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 210deg,
+    var(--math),
+    var(--science),
+    var(--social),
+    var(--english),
+    var(--math)
+  );
+  color: var(--surface);
+  font: 500 17px var(--font-display);
+  box-shadow: inset 0 0 0 2px
+    color-mix(in oklab, var(--surface) 85%, transparent);
+}
+.childForms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+/* Inset list: one rounded card, rows separated by inset hairlines */
+.inset {
+  margin: 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+.inset > * + * {
+  border-top: 1px solid var(--hairline);
+}
+.row {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: baseline;
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--text-sm);
+}
+.row dt {
+  color: var(--ink-3);
+}
+.row dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.privacy {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+  padding: var(--space-5);
+}
+.privacy p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+.rowIcon,
+.rowTile {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  background: var(--hue-tint, var(--brand-50));
+  color: var(--hue, var(--brand-600));
+}
+.actionRow {
+  display: flex;
+  align-items: center;
+  padding: var(--space-4) var(--space-5);
+}
+
+/* ─── Form cards (grade & subjects, learning controls) ─────────── */
+.formCard {
+  max-width: 760px;
+  margin: 0;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+.formHead {
+  padding: var(--space-5) var(--space-5) var(--space-4);
+}
+.formHead h2,
+.formHead h3 {
+  margin: 0;
+  font: 600 var(--text-lg) / 1.3 var(--font-text);
+  letter-spacing: var(--tracking-tight);
+  color: var(--ink);
+}
+.formHead p {
+  margin: var(--space-2) 0 0;
+  max-width: 600px;
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+.formBody {
+  display: block;
+}
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-5);
+  border-top: 1px solid var(--hairline);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink);
+}
+.field select {
+  width: auto;
+  min-width: 180px;
+  max-width: 60%;
+  min-height: 38px;
+  margin: 0;
+  padding: 7px 34px 7px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-sunken);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.toggles {
+  border-top: 1px solid var(--hairline);
+}
+.toggles legend {
+  float: left;
+  width: 100%;
+  padding: var(--space-4) var(--space-5) var(--space-2);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.toggleRow {
+  clear: both;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 52px;
+  margin-left: var(--space-5);
+  padding: var(--space-2) var(--space-5) var(--space-2) 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+}
+.toggleRow + .toggleRow {
+  border-top: 1px solid var(--hairline);
+}
+.toggleText {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A native checkbox drawn as a switch; role, label and keyboard unchanged. */
+.switch {
+  appearance: none;
+  -webkit-appearance: none;
+  flex-shrink: 0;
+  width: 44px !important;
+  height: 26px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background-color: var(--paper-deep);
+  background-image: radial-gradient(
+    circle at 13px 50%,
+    var(--surface) 0 10px,
+    transparent 10.5px
+  );
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-base) var(--ease-out),
+    background-position var(--dur-base) var(--ease-out);
+  background-repeat: no-repeat;
+  background-position: 0 0;
+}
+.switch:checked {
+  background-color: var(--brand-500);
+  background-position: 18px 0;
+  box-shadow: none;
+}
+.switch:focus-visible {
+  box-shadow: var(--ring);
+  border-radius: var(--radius-pill);
+}
+
+.formNote {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  border-top: 1px solid var(--hairline);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--ink-3);
+  background: var(--surface-sunken);
+}
+.formMessage {
+  margin: 0 var(--space-5) var(--space-4);
+}
+.formStatus {
+  margin: 0;
+  padding: 0 var(--space-5) var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--success);
+}
+.formStatus:empty {
+  display: none;
+}
+.formFoot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-top: 1px solid var(--hairline);
+}
+.formFoot .formStatus {
+  flex: 1;
+  padding: 0;
+}
+
+/* ─── Onboarding form (Add a child) ────────────────────────────── */
+.onboard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.stackField {
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.stackField > span {
+  display: inline-flex;
+  align-items: center;
+}
+.stackField input,
+.stackField select {
+  margin: 0;
+  font-weight: 400;
+}
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: var(--space-4);
+}
+.step {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  background: var(--brand-600);
+  color: var(--on-brand);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+}
+.onboard .formNote {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.chips legend {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.chipGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.chip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 52px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface);
+  font-size: var(--text-sm);
+  font-weight: 550;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+.chip:hover {
+  border-color: color-mix(in oklab, var(--hue) 40%, transparent);
+}
+.chip input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+}
+.chip:has(input:checked) {
+  border-color: var(--hue);
+  background: color-mix(in oklab, var(--hue-tint) 70%, var(--surface));
+  color: var(--hue-deep);
+  box-shadow: inset 0 0 0 1px var(--hue);
+}
+.chip:has(input:focus-visible) {
+  box-shadow: var(--ring);
+}
+.chipCheck {
+  margin-left: auto;
+  color: var(--hue);
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-base) var(--ease-spring);
+}
+.chip:has(input:checked) .chipCheck {
+  opacity: 1;
+  transform: none;
+}
+.privacyNote {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--ink-3);
+}
+.privacyNote > svg {
+  color: var(--brand-600);
+}
+.onboard > :global(.button) {
+  align-self: flex-start;
+}
+
+/* ─── Delete account ───────────────────────────────────────────── */
+.deleteAccount {
+  width: 100%;
+}
+.deleteAccount :global(.danger-text) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.confirm {
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--danger-soft);
+}
+.confirm p {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--danger);
+}
+.confirmActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.deleteAccount :global(.error) {
+  margin: var(--space-3) 0 0;
+}
+
+@media (max-width: 1100px) {
+  .childForms {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .field {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-5);
+  }
+  .field select {
+    max-width: none;
+    width: 100%;
+  }
+  .pair,
+  .chipGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .onboard > :global(.button) {
+    align-self: stretch;
+  }
+}

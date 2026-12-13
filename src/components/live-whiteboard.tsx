@@ -11,6 +11,7 @@ import styles from "./live-whiteboard.module.css";
 import { SourceScenes } from "./source-scenes";
 import { HandwrittenNote } from "./handwritten-note";
 import { AtomicScene } from "./atomic-scene";
+import type { InspectVisual } from "@/lib/teaching/visual-reference";
 
 type NodeAction = Extract<CanvasAction, { type: "drawDiagramNode" }>;
 const position = (index: number) => ({
@@ -34,7 +35,7 @@ function Diagram({
   nodes: NodeAction[];
   active: Set<string>;
   actions: CanvasAction[];
-  onInspect?: (label: string) => void;
+  onInspect?: InspectVisual;
 }) {
   const marker = useId().replace(/:/g, "");
   const narrow = useSyncExternalStore(
@@ -145,7 +146,7 @@ function Diagram({
       </svg>
       <div className={styles.diagramHint}>
         {selectedNode && onInspect ? (
-          <button onClick={() => onInspect(selectedNode.label)}>
+          <button onClick={() => onInspect(selectedNode.id)}>
             Ask about “{selectedNode.label}”
           </button>
         ) : (
@@ -189,7 +190,7 @@ export function LiveWhiteboard({
 }: {
   actions: CanvasAction[];
   plan: CanvasAction[];
-  onInspect?: (label: string) => void;
+  onInspect?: InspectVisual;
 }) {
   const nodes = plan.filter(
     (a): a is NodeAction => a.type === "drawDiagramNode",
@@ -201,7 +202,18 @@ export function LiveWhiteboard({
       <SourceScenes actions={actions} plan={plan} onInspect={onInspect} />
       {actions.map((action) =>
         action.type === "showAtomModel" ? (
-          <AtomicScene key={action.id} action={action} />
+          <AtomicScene
+            key={action.id}
+            action={action}
+            focus={
+              actions.findLast(
+                (a) =>
+                  a.type === "focusAtomParticle" && a.targetId === action.id,
+              ) as
+                Extract<CanvasAction, { type: "focusAtomParticle" }> | undefined
+            }
+            onInspect={onInspect}
+          />
         ) : null,
       )}
       {actions
@@ -218,6 +230,20 @@ export function LiveWhiteboard({
               data-whiteboard-writing={a.id}
             >
               <HandwrittenNote text={a.text} highlighted={highlights} />
+              {onInspect && (
+                <button
+                  className={styles.noteToggle}
+                  onClick={() =>
+                    onInspect(
+                      a.id,
+                      undefined,
+                      "Can you explain this written step on the whiteboard?",
+                    )
+                  }
+                >
+                  Ask about this step
+                </button>
+              )}
             </p>
           );
         })}

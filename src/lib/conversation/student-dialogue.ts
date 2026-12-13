@@ -8,6 +8,7 @@ import {
   type ResponseDepth,
 } from "../teaching/response-budget";
 import { routineReply } from "./routine-turn";
+import { whiteboardRequest } from "./whiteboard-request";
 
 /** These are student claims, not diagnoses or evidence of mastery. */
 export interface StudentDialogue {
@@ -66,6 +67,7 @@ export type ResponseMode =
   | "practice"
   | "social";
 export interface DialoguePlan {
+  boardRequested?: boolean;
   mode: ResponseMode;
   request?: string;
   gapId?: string;
@@ -90,13 +92,15 @@ export function interpretStudentTurn(
   source: "voice" | "text" | "canvas" = "voice",
 ): UnderstoodTurn {
   const local = interpretTaskUtterance(text, s, source);
+  const boardRequested = whiteboardRequest(text) === "requested";
   // A complete displayed choice is an answer, even when its content contains
   // phrases such as “does not understand”. Those describe the option, not the
   // learner's state. Compound answer + question messages are handled below.
   if (
     local.intent === "answer" &&
     local.answerTarget === "task" &&
-    !local.reasoning
+    !local.reasoning &&
+    !boardRequested
   )
     return local;
   if (
@@ -134,7 +138,7 @@ export function interpretStudentTurn(
       evidence: text,
     };
   const split = text.match(
-    /^(.+?)(?:[.!;]\s+|,?\s+but\s+|,?\s+and\s+(?=why|how|what|can you|could you))((?:but\s+)?(?:why|how|what|can you|could you|please|i (?:still|don['’]t|do not)|explain|completely different).+)$/i,
+    /^(.+?)(?:[.!;]\s+|,?\s+but\s+|,?\s+and\s+(?=why|how|what|can you|could you|show|teach|explain|draw))((?:but\s+)?(?:why|how|what|can you|could you|please|i (?:still|don['’]t|do not)|explain|show|teach|draw|completely different).+)$/i,
   );
   let answer = local;
   if (split) {
@@ -183,6 +187,7 @@ export function interpretStudentTurn(
       ?.filter((word) => !commonWords.has(word)) ?? [],
   );
   const related =
+    boardRequested ||
     Boolean(dialogue.answerEvidence) ||
     repair ||
     /\b(?:this|that|it|we|step|answer|example|question|problem)\b/i.test(
@@ -197,7 +202,8 @@ export function interpretStudentTurn(
     explainOnly ||
     worked ||
     repair ||
-    topicSwitch
+    topicSwitch ||
+    boardRequested
   ) {
     dialogue.request = {
       kind:
@@ -207,7 +213,7 @@ export function interpretStudentTurn(
             ? "analogy_repair"
             : worked
               ? "worked_example"
-              : explainOnly
+              : explainOnly || boardRequested
                 ? "explain"
                 : "question",
       text: requestText,
@@ -230,11 +236,13 @@ export function interpretStudentTurn(
     : resolved
       ? "resume"
       : dialogue.request
-        ? local.intent === "show" || local.intent === "hint"
-          ? local.intent
-          : local.intent === "define"
-            ? "define"
-            : "why"
+        ? boardRequested
+          ? "why"
+          : local.intent === "show" || local.intent === "hint"
+            ? local.intent
+            : local.intent === "define"
+              ? "define"
+              : "why"
         : local.intent;
   return {
     ...answer,

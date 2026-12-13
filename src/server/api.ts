@@ -12,6 +12,8 @@ import { connectVoice, verifyWorkerToken } from "./voice/access";
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { boardFocusSchema } from "../lib/teaching/visual-reference";
+import { voiceLatencySchema } from "../lib/voice-latency";
 import {
   authenticate,
   currentUser,
@@ -144,24 +146,7 @@ export async function handle(req: NextRequest, path: string[]) {
           turnId: z.string().optional(),
           spokenText: z.string().max(6000).optional(),
           interrupted: z.boolean().optional(),
-          metric: z
-            .object({
-              type: z.enum(["orchestration", "stt", "turn", "tts"]),
-              durationMs: z.number().nonnegative().max(120_000).optional(),
-              ttfbMs: z.number().nonnegative().max(120_000).optional(),
-              endOfUtteranceDelayMs: z
-                .number()
-                .nonnegative()
-                .max(120_000)
-                .optional(),
-              transcriptionDelayMs: z
-                .number()
-                .nonnegative()
-                .max(120_000)
-                .optional(),
-              at: z.number(),
-            })
-            .optional(),
+          metric: voiceLatencySchema.optional(),
         })
         .parse(await body(req));
       rateLimit(`voice:${access.childId}`, 500);
@@ -180,7 +165,10 @@ export async function handle(req: NextRequest, path: string[]) {
         });
         return NextResponse.json({ ok: true });
       }
-      if (input.action === "turn" && req.headers.get("accept")?.includes("application/x-ndjson"))
+      if (
+        input.action === "turn" &&
+        req.headers.get("accept")?.includes("application/x-ndjson")
+      )
         return voiceTurnResponse(req.signal, child, access.sessionId, {
           requestId: input.requestId ?? "",
           version: input.version ?? -1,
@@ -462,6 +450,17 @@ export async function handle(req: NextRequest, path: string[]) {
         return NextResponse.json(
           await connectVoice(user.id, child.id, session.id),
         );
+      if (path[2] === "voice-metrics" && method === "POST") {
+        rateLimit(`voice-metrics:${user.id}`, 300);
+        const metric = voiceLatencySchema.parse(await body(req));
+        if (metric.type !== "playback")
+          throw new HttpError(
+            400,
+            "Only device playback measurements are accepted here.",
+          );
+        event(session, "voice_latency", metric);
+        return NextResponse.json({ ok: true });
+      }
       if (path[2] === "speech" && method === "POST") {
         const receipt = z
           .object({
@@ -508,6 +507,7 @@ export async function handle(req: NextRequest, path: string[]) {
             version: z.number().int().min(0),
             transcript: z.string().trim().min(1).max(1500),
             source: z.enum(["voice", "text", "canvas"]),
+            boardFocus: boardFocusSchema.optional(),
             heard: z
               .object({
                 turnId: z.string().uuid(),

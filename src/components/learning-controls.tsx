@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { api } from "./forms";
 import type { LearningControls } from "../server/learning-controls";
+import styles from "./parent-settings.module.css";
 export function LearningControlsForm({
   childId,
   initial,
@@ -13,15 +14,17 @@ export function LearningControlsForm({
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
   return (
-    <section className="card spaced settings-card">
-      <h2>Learning controls</h2>
-      <p>
-        When answer reveal is delayed, Da Vinci first uses hints, alternate
-        explanations, and prerequisite support to help your child solve
-        independently.
-      </p>
+    <section className={styles.formCard}>
+      <div className={styles.formHead}>
+        <h2>Learning controls</h2>
+        <p>
+          When answer reveal is delayed, Da Vinci first uses hints, alternate
+          explanations, and prerequisite support to help your child solve
+          independently.
+        </p>
+      </div>
       <form
-        className="form-stack"
+        className={styles.formBody}
         onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true);
@@ -35,8 +38,8 @@ export function LearningControlsForm({
           }
         }}
       >
-        <label>
-          Correct answer access
+        <label className={styles.field}>
+          <span>Correct answer access</span>
           <select
             value={value.policy}
             onChange={(e) =>
@@ -52,8 +55,8 @@ export function LearningControlsForm({
           </select>
         </label>
         {value.policy === "after_attempts" && (
-          <label>
-            Attempts before showing the answer
+          <label className={styles.field}>
+            <span>Attempts before showing the answer</span>
             <select
               value={value.minimumAttempts}
               onChange={(e) =>
@@ -68,10 +71,14 @@ export function LearningControlsForm({
             </select>
           </label>
         )}
-        <button className="button" disabled={busy}>
-          Save learning controls
-        </button>
-        <p role="status">{message}</p>
+        <div className={styles.formFoot}>
+          <p role="status" className={styles.formStatus}>
+            {message}
+          </p>
+          <button className="button" disabled={busy}>
+            Save learning controls
+          </button>
+        </div>
       </form>
     </section>
   );

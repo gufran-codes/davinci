@@ -1,24 +1,29 @@
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { cli, defineAgent, ServerOptions, voice, llm, inference } from "@livekit/agents";
+import {
+  cli,
+  defineAgent,
+  ServerOptions,
+  voice,
+  llm,
+  inference,
+} from "@livekit/agents";
 import * as deepgram from "@livekit/agents-plugin-deepgram";
 import * as cartesia from "@livekit/agents-plugin-cartesia";
 import * as silero from "@livekit/agents-plugin-silero";
 import { RoomEvent } from "@livekit/rtc-node";
 import type { PublicSession } from "../src/server/provider";
-import { voiceStatusPacket, shouldSyncSpeech, voiceEndDelay, voiceTurnHandling } from "./protocol";
+import {
+  voiceStatusPacket,
+  shouldSyncSpeech,
+  voiceEndDelay,
+  voiceTurnHandling,
+} from "./protocol";
 import { VoicePersistence } from "./persistence";
 import { VoiceTurnStreams } from "./turn-stream";
 import { readVoiceTurn } from "../src/lib/voice-stream";
+import type { VoiceLatencyMetric as LatencyMetric } from "../src/lib/voice-latency";
 
-type LatencyMetric = {
-  type: "orchestration" | "stt" | "turn" | "tts";
-  durationMs?: number;
-  ttfbMs?: number;
-  endOfUtteranceDelayMs?: number;
-  transcriptionDelayMs?: number;
-  at: number;
-};
 // The pipeline identifies this as an LLM stage, but all decisions are supplied
 // by Da Vinci's authenticated orchestrator. No generic model can bypass it.
 class PrimerPolicyStage extends llm.LLM {
@@ -50,6 +55,12 @@ export default defineAgent({
       );
     });
     let latestTranscript = "";
+    let latestRequestId = randomUUID();
+    let pendingSpeechId: string | undefined;
+    const speechLinks = new Map<
+      string,
+      { requestId: string; turnId?: string }
+    >();
     let lastSpokenTurnId: string | undefined;
     let initialSpeechStarted = false;
     const turns = new VoiceTurnStreams();
@@ -79,7 +90,9 @@ export default defineAgent({
       if (session.conversation)
         presentations.set(session.conversation.turnId, session.conversation);
       await ctx.room.localParticipant?.publishData(
-        new TextEncoder().encode(JSON.stringify({ type: "session", session, progressive })),
+        new TextEncoder().encode(
+          JSON.stringify({ type: "session", session, progressive }),
+        ),
         { reliable: true },
       );
     }
@@ -121,66 +134,97 @@ export default defineAgent({
       ) {
         turns.cancel();
         latestTranscript = message.textContent ?? "";
+        latestRequestId = randomUUID();
       }
       async llmNode() {
         const transcript = latestTranscript;
-        const requestId = randomUUID();
-        return turns.create(async (signal, emit) => {
-          const startedAt = performance.now();
-          await persistence.beforeTurn();
-          signal.throwIfAborted();
-          const response = await fetch(`${origin}/api/voice/worker`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/x-ndjson",
-              Authorization: `Bearer ${metadata.token}`,
-            },
-            body: JSON.stringify({ action: "turn", requestId, version: state.version, transcript }),
-            signal,
-          });
-          if (!response.ok || !response.body) throw Error("Da Vinci connection failed");
-          let prefix = "";
-          let turnId: string | undefined;
-          let firstTextMs: number | undefined;
-          await readVoiceTurn(response.body, requestId, signal, async (packet) => {
+        const requestId = latestRequestId;
+        const speechId = pendingSpeechId;
+        return turns.create(
+          async (signal, emit) => {
+            const startedAt = performance.now();
+            await persistence.beforeTurn();
             signal.throwIfAborted();
-            if (packet.type === "error") throw Error(packet.message);
-            if (packet.type === "done") return;
-            const incoming = packet.session;
-            if (incoming.version < state.version) throw new DOMException("Superseded turn", "AbortError");
-            if (packet.type === "state") {
-              // Keep the committed version even if the student interrupts the
-              // renderer. The deterministic draft is not audio permission.
-              state = incoming;
-              if (incoming.state === "COMPLETE") await publish(incoming, true);
-              return;
-            }
-            const presentation = incoming.conversation!;
-            if ((turnId && presentation.turnId !== turnId) ||
-                (presentation.spokenText ?? presentation.text) !== prefix + packet.delta)
-              throw Error("Voice speech prefix changed");
-            turnId = presentation.turnId;
-            prefix += packet.delta;
-            await publish(incoming, true);
-            signal.throwIfAborted();
-            if (incoming.state === "COMPLETE") return;
-            lastSpokenTurnId = turnId;
-            if (packet.delta && firstTextMs === undefined) firstTextMs = Math.round(performance.now() - startedAt);
-            emit(packet.delta);
-          });
-          void reportMetric({
-            type: "orchestration",
-            durationMs: Math.round(performance.now() - startedAt),
-            ttfbMs: firstTextMs,
-            at: Date.now(),
-          });
-        }, () => {
-          void ctx.room.localParticipant?.publishData(
-            new TextEncoder().encode(JSON.stringify({ type: "error" })),
-            { reliable: true },
-          );
-        });
+            const response = await fetch(`${origin}/api/voice/worker`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/x-ndjson",
+                Authorization: `Bearer ${metadata.token}`,
+              },
+              body: JSON.stringify({
+                action: "turn",
+                requestId,
+                version: state.version,
+                transcript,
+              }),
+              signal,
+            });
+            if (!response.ok || !response.body)
+              throw Error("Da Vinci connection failed");
+            let prefix = "";
+            let turnId: string | undefined;
+            let firstTextMs: number | undefined;
+            await readVoiceTurn(
+              response.body,
+              requestId,
+              signal,
+              async (packet) => {
+                signal.throwIfAborted();
+                if (packet.type === "error") throw Error(packet.message);
+                if (packet.type === "done") return;
+                const incoming = packet.session;
+                if (speechId && incoming.conversation)
+                  speechLinks.set(speechId, {
+                    requestId,
+                    turnId: incoming.conversation.turnId,
+                  });
+                if (incoming.version < state.version)
+                  throw new DOMException("Superseded turn", "AbortError");
+                if (packet.type === "state") {
+                  // Keep the committed version even if the student interrupts the
+                  // renderer. The deterministic draft is not audio permission.
+                  state = incoming;
+                  if (incoming.state === "COMPLETE")
+                    await publish(incoming, true);
+                  return;
+                }
+                const presentation = incoming.conversation!;
+                if (
+                  (turnId && presentation.turnId !== turnId) ||
+                  (presentation.spokenText ?? presentation.text) !==
+                    prefix + packet.delta
+                )
+                  throw Error("Voice speech prefix changed");
+                turnId = presentation.turnId;
+                prefix += packet.delta;
+                await publish(incoming, true);
+                signal.throwIfAborted();
+                if (incoming.state === "COMPLETE") return;
+                lastSpokenTurnId = turnId;
+                if (packet.delta && firstTextMs === undefined)
+                  firstTextMs = Math.round(performance.now() - startedAt);
+                emit(packet.delta);
+              },
+            );
+            void reportMetric({
+              type: "orchestration",
+              requestId,
+              speechId,
+              turnId,
+              measurement: "provider",
+              durationMs: Math.round(performance.now() - startedAt),
+              ttfbMs: firstTextMs,
+              at: Date.now(),
+            });
+          },
+          () => {
+            void ctx.room.localParticipant?.publishData(
+              new TextEncoder().encode(JSON.stringify({ type: "error" })),
+              { reliable: true },
+            );
+          },
+        );
       }
     }
     const session = new voice.AgentSession({
@@ -202,9 +246,14 @@ export default defineAgent({
       }),
       vad: await silero.VAD.load(),
       turnHandling: {
-        ...voiceTurnHandling(process.env.PRIMER_VOICE_END_DELAY_MS, process.env.PRIMER_VOICE_TURN_DETECTION !== "vad"),
-        turnDetection: process.env.PRIMER_VOICE_TURN_DETECTION === "vad"
-          ? "vad" : new inference.TurnDetector({ version: "v1-mini" }),
+        ...voiceTurnHandling(
+          process.env.PRIMER_VOICE_END_DELAY_MS,
+          process.env.PRIMER_VOICE_TURN_DETECTION !== "vad",
+        ),
+        turnDetection:
+          process.env.PRIMER_VOICE_TURN_DETECTION === "vad"
+            ? "vad"
+            : new inference.TurnDetector({ version: "v1-mini" }),
       },
       useTtsAlignedTranscript: true,
       userAwayTimeout: null,
@@ -214,6 +263,13 @@ export default defineAgent({
         new TextEncoder().encode(JSON.stringify({ type: "error" })),
         { reliable: true },
       );
+    });
+    session.on(voice.AgentSessionEventTypes.SpeechCreated, (e) => {
+      if (e.source !== "generate_reply") return;
+      pendingSpeechId = e.speechHandle.id;
+      speechLinks.set(pendingSpeechId, { requestId: latestRequestId });
+      if (speechLinks.size > 64)
+        speechLinks.delete(speechLinks.keys().next().value!);
     });
     session.on(voice.AgentSessionEventTypes.AgentStateChanged, (e) => {
       void ctx.room.localParticipant?.publishData(
@@ -228,6 +284,9 @@ export default defineAgent({
       if (metric.type === "eou_metrics") {
         void reportMetric({
           type: "turn",
+          ...speechLinks.get(metric.speechId ?? ""),
+          speechId: metric.speechId,
+          measurement: "provider",
           endOfUtteranceDelayMs: metric.endOfUtteranceDelayMs,
           transcriptionDelayMs: metric.transcriptionDelayMs,
           at: Date.now(),
@@ -235,14 +294,21 @@ export default defineAgent({
       } else if (metric.type === "tts_metrics") {
         void reportMetric({
           type: "tts",
+          ...speechLinks.get(metric.speechId ?? ""),
+          speechId: metric.speechId,
+          measurement: "provider",
           durationMs: metric.durationMs,
           ttfbMs: metric.ttfbMs,
+          audioDurationMs: metric.audioDurationMs,
           at: Date.now(),
         });
       } else if (metric.type === "stt_metrics") {
         void reportMetric({
           type: "stt",
-          durationMs: metric.audioDurationMs,
+          // Streaming STT's duration is not a measured recognition delay.
+          durationMs: metric.streamed ? undefined : metric.durationMs,
+          audioDurationMs: metric.audioDurationMs,
+          measurement: "provider",
           at: Date.now(),
         });
       }

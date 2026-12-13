@@ -6,13 +6,18 @@ export function voiceEndDelay(raw?: string) {
 
 /** A contextual detector can finish a complete thought sooner while holding
  * an unfinished one. VAD fallback keeps the original thinking-time default. */
-export function voiceTurnHandling(raw: string | undefined, contextual: boolean) {
+export function voiceTurnHandling(
+  raw: string | undefined,
+  contextual: boolean,
+) {
   const configured = raw?.trim() ? Number(raw) : NaN;
   return {
     endpointing: {
       mode: "fixed" as const,
       minDelay: contextual
-        ? Number.isFinite(configured) ? Math.min(4000, Math.max(600, configured)) : 600
+        ? Number.isFinite(configured)
+          ? Math.min(4000, Math.max(600, configured))
+          : 600
         : voiceEndDelay(raw),
       maxDelay: 6000,
     },

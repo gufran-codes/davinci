@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Visual } from "../types";
 import { sourceVisuals } from "./source-diagram";
+import { transformationSchemas } from "./visual-transformations";
 const point = z.tuple([z.number().min(0).max(800), z.number().min(0).max(400)]);
 export const boardObjectSchema = z.object({
   id: z.string().max(80),
@@ -43,6 +44,7 @@ const fraction = z.object({
   label: z.string().max(80).optional(),
 });
 export const canvasActionSchema = z.discriminatedUnion("type", [
+  ...transformationSchemas,
   z.object({
     type: z.literal("showAtomModel"),
     ...tutorAction,

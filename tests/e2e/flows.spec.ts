@@ -7,12 +7,19 @@ async function latest(page: Page, id: string) {
   return (await response.json()).session as PublicSession;
 }
 
+// The lesson shows the checked spoken wording when there is one.
+const shown = (s: PublicSession) =>
+  s.conversation!.spokenText ?? s.conversation!.text;
+
 async function openFallback(page: Page) {
   const answer = page.getByRole("textbox", { name: "Your answer or question" });
-  if (!(await answer.isVisible()))
-    await page
-      .getByRole("button", { name: "Type or use answer cards" })
-      .click();
+  const toggle = page.getByRole("button", { name: "Type an answer" });
+  // A failed voice connection reveals the text controls on its own, possibly
+  // just after our click toggled them; retry until the textbox stays open.
+  await expect(async () => {
+    if (!(await answer.isVisible())) await toggle.click({ timeout: 2000 });
+    await expect(answer).toBeVisible({ timeout: 1000 });
+  }).toPass();
   return answer;
 }
 
@@ -27,9 +34,7 @@ async function say(page: Page, session: PublicSession, text: string) {
   await page.getByRole("button", { name: "Send" }).click();
   const next = (await (await result).json()).session as PublicSession;
   if (next.conversation)
-    await expect(
-      page.getByText(next.conversation.text, { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText(shown(next), { exact: true })).toBeVisible();
   return next;
 }
 
@@ -63,11 +68,15 @@ test("signup → child → conversational diagnostic → lesson → homework →
   ).toBeVisible();
   await page.getByLabel("What should we call your child?").fill("Robin");
   await page.getByRole("button", { name: "Create child profile" }).click();
-  await expect(page.getByRole("heading", { name: /Hi, Robin/ })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /Welcome back, Robin/ }),
+  ).toBeVisible();
   const childId = page.url().split("/").pop()!;
 
-  let result = page.waitForResponse((response) =>
-    response.url().endsWith(`/children/${childId}/sessions`),
+  let result = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/children/${childId}/sessions`) &&
+      response.request().method() === "POST",
   );
   await page
     .getByRole("button", { name: "Let’s find your starting point" })
@@ -83,21 +92,29 @@ test("signup → child → conversational diagnostic → lesson → homework →
 
   await page.getByRole("link", { name: "See the parent summary" }).click();
   await expect(page.getByText("Nothing needed from you today.")).toBeVisible();
+  // Finishing the diagnostic before its review does not count as completing
+  // it, so the starting-point check is still offered.
   await page.goto(`/learn/${childId}`);
-  result = page.waitForResponse((response) =>
-    response.url().endsWith(`/children/${childId}/sessions`),
+  await expect(
+    page.getByRole("button", { name: "Let’s find your starting point" }),
+  ).toBeVisible();
+  const created = await page.request.post(`/api/children/${childId}/sessions`, {
+    headers: { origin: new URL(page.url()).origin },
+    data: { kind: "lesson", conceptId: "equivalent_fractions" },
+  });
+  expect(created.ok()).toBeTruthy();
+  await page.goto(`/learn/${childId}/session`);
+  session = await latest(
+    page,
+    ((await created.json()).session as PublicSession).id,
   );
-  await page.getByRole("button", { name: "Start today’s lesson" }).click();
-  session = (await (await result).json()).session as PublicSession;
-  await expect(page).toHaveURL(/\/session$/);
-  session = await latest(page, session.id);
   session = await say(page, session, "I need a hint");
   expect(session.conversation?.hintLevel).toBe(1);
   const hintedText = session.conversation?.text;
   session = await say(page, session, "Teach me another way");
   expect(session.conversation?.text).not.toBe(hintedText);
   await page.reload();
-  await expect(page.getByText(session.conversation!.text)).toBeVisible();
+  await expect(page.getByText(shown(session)).first()).toBeVisible();
   await finish(page, session);
 
   await page.goto(`/learn/${childId}/homework`);
@@ -106,9 +123,14 @@ test("signup → child → conversational diagnostic → lesson → homework →
     .setInputFiles("public/icon-192.png");
   await page.getByRole("button", { name: "Find what to practice" }).click();
   await expect(page.getByText("Your photo is saved privately.")).toBeVisible();
-  await page.getByRole("combobox").selectOption("adding_unlike");
-  result = page.waitForResponse((response) =>
-    response.url().endsWith(`/children/${childId}/sessions`),
+  // Only skills from the child's grade are offered (adding_unlike is Grade 5).
+  const skill = page.getByRole("combobox");
+  await expect(skill.locator('option[value="adding_unlike"]')).toHaveCount(0);
+  await skill.selectOption("equivalent_fractions");
+  result = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/children/${childId}/sessions`) &&
+      response.request().method() === "POST",
   );
   await page
     .getByRole("button", { name: "Practice a similar problem" })
@@ -133,7 +155,8 @@ test("signup → child → conversational diagnostic → lesson → homework →
   await expect(
     page.getByRole("heading", { name: "Robin’s learning" }),
   ).toBeVisible();
-  await expect(page.getByText("Completed this week")).toBeVisible();
+  // The parent overview shows the practice recorded in earlier sessions.
+  await expect(page.getByText(/^Last practiced: /)).toBeVisible();
 });
 
 test("demo evidence changes teaching; all target widths avoid overflow", async ({

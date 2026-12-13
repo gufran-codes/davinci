@@ -11,11 +11,11 @@ import { ConversationLesson } from "@/components/conversation-lesson";
 import { conversationalGreeting } from "@/server/understanding";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowRight, Check, Leaf } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { pageUser } from "@/server/auth";
 import { learnerFor, ownedChild, sessionsFor, now } from "@/server/repository";
 import { publicSession } from "@/server/provider";
-import { ButtonLink } from "@/components/ui";
+import { BrandMark, ButtonLink } from "@/components/ui";
 import { Homework } from "@/components/child-experience";
 export const dynamic = "force-dynamic";
 export default async function ChildPage({
@@ -64,7 +64,11 @@ export default async function ChildPage({
         </ButtonLink>
       </div>
     ) : (
-      <Homework childId={child.id} />
+      <Homework
+        childId={child.id}
+        grade={child.grade}
+        subjects={child.subjects}
+      />
     );
   else if (path[0] === "complete") {
     if (!last) redirect(`/learn/${child.id}`);
@@ -83,7 +87,7 @@ export default async function ChildPage({
           That’s a good day of learning, {child.nickname}.
         </p>
         <div className="completion-note">
-          <Leaf size={23} />
+          <BrandMark size={22} />
           <div>
             <strong>{last.summary?.workedOn}</strong>
             <p>{last.summary?.improved}</p>

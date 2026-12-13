@@ -1,0 +1,429 @@
+/* Parent space window: warm-paper sidebar beside an inset white panel.
+   Mirrors the student shell (studio.module.css) so both spaces feel like
+   one product, with a calmer, more editorial tone for parents. */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  min-height: 100dvh;
+  background:
+    radial-gradient(
+      1200px 600px at -10% -20%,
+      color-mix(in oklab, var(--brand-500) 7%, transparent),
+      transparent 60%
+    ),
+    var(--paper);
+  color: var(--ink);
+}
+
+/* ─── Sidebar ──────────────────────────────────────────────────── */
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  padding: var(--space-5) var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.sidebarBrand {
+  padding: var(--space-1) var(--space-3) var(--space-2);
+}
+.spaceLabel {
+  margin: var(--space-6) var(--space-3) var(--space-2);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+
+/* Child switcher: reads like a profile card, behaves like a native select. */
+.switcher {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 var(--space-1);
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--surface) 60%, transparent);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+  transition:
+    background var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+.switcher:hover {
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+.switcher:has(select:focus-visible) {
+  box-shadow: var(--ring);
+}
+.switcher select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.switcherAvatar {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  width: 36px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 210deg,
+    var(--math),
+    var(--science),
+    var(--social),
+    var(--english),
+    var(--math)
+  );
+  color: var(--surface);
+  font: 500 17px var(--font-display);
+  box-shadow: inset 0 0 0 2px
+    color-mix(in oklab, var(--surface) 85%, transparent);
+  text-shadow: 0 1px 2px color-mix(in oklab, var(--ink) 30%, transparent);
+}
+.switcherText {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+.switcherText strong {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+.switcherText small {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+.switcherChevron {
+  color: var(--ink-4);
+}
+
+/* Navigation */
+.nav {
+  display: grid;
+  gap: 2px;
+}
+.navLabel {
+  margin: var(--space-5) var(--space-3) var(--space-2);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.nav a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.navIcon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  color: var(--ink-3);
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.nav a:hover {
+  background: color-mix(in oklab, var(--ink) 4.5%, transparent);
+  color: var(--ink);
+}
+.nav a[aria-current="page"] {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-1);
+}
+.nav a[aria-current="page"] .navIcon {
+  background: var(--brand-50);
+  color: var(--brand-600);
+}
+
+/* Foot: motto, account, sign out */
+.sidebarFoot {
+  margin-top: auto;
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-8);
+}
+.motto {
+  margin: 0 var(--space-3) var(--space-3);
+  font: 400 var(--text-lg) / 1.35 var(--font-display);
+  font-variation-settings: "SOFT" 100;
+  color: var(--ink-3);
+  letter-spacing: -0.01em;
+}
+.motto em {
+  display: block;
+  color: var(--brand-600);
+}
+.account {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-1);
+  border-top: 1px solid var(--hairline);
+}
+.accountAvatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--paper-deep);
+  color: var(--ink-2);
+  font: 500 15px var(--font-display);
+}
+.accountText {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+.accountText strong {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.accountText small {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+
+/* ─── Window (inset panel) ─────────────────────────────────────── */
+.window {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-2) var(--space-2) var(--space-2) 0;
+  background: var(--surface);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-2);
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) clamp(var(--space-6), 4vw, var(--space-16)) 0;
+  max-width: var(--content-max);
+  width: 100%;
+  margin: 0 auto;
+}
+.mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px 5px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-50);
+  color: var(--brand-700);
+  font-size: var(--text-2xs);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.modeDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand-500);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--brand-500) 18%, transparent);
+}
+.tagline {
+  margin-right: auto;
+  font: italic 400 var(--text-sm) / 1.3 var(--font-display);
+  color: var(--ink-4);
+}
+.childLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 34px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+  background: var(--surface-sunken);
+  border: 1px solid var(--hairline);
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.childLink:hover {
+  background: var(--paper-deep);
+  color: var(--ink);
+}
+.childLink > svg {
+  transition: transform var(--dur-base) var(--ease-out);
+}
+.childLink:hover > svg {
+  transform: translate(1px, -1px);
+}
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-10) clamp(var(--space-6), 4vw, var(--space-16))
+    var(--space-16);
+  animation: rise-in var(--dur-slow) var(--ease-out) both;
+}
+.footer {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-5) clamp(var(--space-6), 4vw, var(--space-16))
+    var(--space-6);
+  border-top: 1px solid var(--hairline);
+  font-size: var(--text-xs);
+  color: var(--ink-4);
+}
+.footer > div {
+  display: flex;
+  gap: var(--space-5);
+}
+.footer a {
+  color: var(--ink-3);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.footer a:hover {
+  color: var(--ink);
+}
+.mobileBar,
+.scrim {
+  display: none;
+}
+
+/* ─── Responsive ───────────────────────────────────────────────── */
+@media (max-width: 1200px) {
+  .shell {
+    --sidebar-width: 232px;
+  }
+}
+@media (max-width: 860px) {
+  .shell {
+    display: block;
+  }
+  .mobileBar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px var(--space-4);
+    background: color-mix(in oklab, var(--paper) 82%, transparent);
+    backdrop-filter: saturate(1.6) blur(16px);
+    -webkit-backdrop-filter: saturate(1.6) blur(16px);
+    border-bottom: 1px solid var(--hairline);
+  }
+  .mobileBar button {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    box-shadow: var(--shadow-1);
+  }
+  .scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: var(--scrim);
+    backdrop-filter: blur(2px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-base) var(--ease-out);
+  }
+  .scrimOpen {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sidebar {
+    position: fixed;
+    z-index: 50;
+    inset: 0 auto 0 0;
+    width: min(300px, 86vw);
+    height: 100dvh;
+    background: var(--paper);
+    box-shadow: var(--shadow-3);
+    transform: translateX(-104%);
+    visibility: hidden;
+    transition:
+      transform var(--dur-slow) var(--ease-out),
+      visibility 0s linear var(--dur-slow);
+  }
+  .sidebarOpen {
+    transform: none;
+    visibility: visible;
+    transition: transform var(--dur-slow) var(--ease-out);
+  }
+  .window {
+    margin: 0;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+    min-height: calc(100dvh - 61px);
+  }
+  .topbar {
+    padding: var(--space-4) var(--space-5) 0;
+  }
+  .tagline {
+    display: none;
+  }
+  .mode {
+    margin-right: auto;
+  }
+  .main {
+    padding: var(--space-6) var(--space-5) var(--space-12);
+  }
+  .footer {
+    padding: var(--space-5);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .main {
+    animation: none;
+  }
+}

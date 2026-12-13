@@ -174,6 +174,15 @@ test("compound answer and question survive local extraction, one assessment and 
   assert.equal(next.conversation!.canAnswer, true);
   assert.equal(responsePlan(next).dialogue!.focusQuestion.id, q.id);
   assert.equal(responsePlan(next).dialogue!.mode, "direct_explanation");
+  assert.deepEqual(responsePlan(next).teachingBrief.responseOrder, [
+    "acknowledge_checked_answer",
+    "address_requested_connection",
+    "stop_without_extra_quiz",
+  ]);
+  assert.equal(
+    responsePlan(next).teachingBrief.contribution!.checkedAnswer!.correct,
+    true,
+  );
   assert.equal(next.teaching!.dialogue!.gaps[0].status, "explained");
   assert.match(next.conversation!.spokenText!, /same|amount|multiply/i);
   assert.doesNotMatch(
@@ -312,11 +321,9 @@ test("two unsuccessful explanations change to a separate worked example", () => 
   assert.ok(
     next.conversation!.canvasActions!.some(
       (a) =>
-        a.type === "writeText" &&
-        a.id === "dialogue-example" &&
-        `${memory.plan!.example!.prompt} ${memory.plan!.example!.explanation}`.includes(
-          a.text,
-        ),
+        a.type === "showFractionPartition" &&
+        a.stage === "partition" &&
+        a.factor === 2,
     ),
   );
   assert.equal(next.attempts, 0);

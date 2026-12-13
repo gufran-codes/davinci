@@ -101,7 +101,14 @@ test("actual interpreter and speaker requests send Sol settings and parse checke
       assert.equal(body.store, false);
       assert.equal(body.max_output_tokens, calls === 0 ? 4096 : 6144);
       assert.equal(body.text.format.type, "json_schema");
-      const output = calls++ === 0 ? meaning : speech;
+      const output =
+        calls++ === 0
+          ? meaning
+          : {
+              questionId: speech.questionId,
+              strategyId: speech.strategyId,
+              steps: [{ speech: speech.speech, board: null }],
+            };
       return new Response(
         JSON.stringify({
           id: "resp-test",
@@ -154,6 +161,7 @@ test("actual interpreter and speaker requests send Sol settings and parse checke
     speech: speech.speech,
     visualDirection: null,
     teachingNote: null,
+    steps: [{ speech: speech.speech, board: null }],
   });
   assert.equal(calls, 2);
 });

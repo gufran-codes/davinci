@@ -1,8 +1,10 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import type { Child } from "@/lib/types";
+import type { Child, Subject } from "@/lib/types";
 import { api } from "./forms";
+import { SubjectIcon } from "./student-shell";
+import styles from "./parent-settings.module.css";
 export function ChildPreferences({ child }: { child: Child }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
@@ -32,13 +34,15 @@ export function ChildPreferences({ child }: { child: Child }) {
   }
   return (
     <form
-      className="card form-stack spaced"
+      className={styles.formCard}
       onSubmit={save}
       aria-label={`${child.nickname} learning settings`}
     >
-      <h3>Learning settings for {child.nickname}</h3>
-      <label>
-        Current grade
+      <div className={styles.formHead}>
+        <h3>Learning settings for {child.nickname}</h3>
+      </div>
+      <label className={styles.field}>
+        <span>Current grade</span>
         <select name="grade" defaultValue={child.grade}>
           {Array.from({ length: 10 }, (_, i) => i + 1).map((g) => (
             <option key={g} value={g}>
@@ -47,36 +51,52 @@ export function ChildPreferences({ child }: { child: Child }) {
           ))}
         </select>
       </label>
-      <fieldset className="subject-picker">
+      <fieldset className={styles.toggles}>
         <legend>Enabled subjects</legend>
-        {["Math", "English", "Science", "Social Studies"].map((subject) => (
-          <label className="check-label" key={subject}>
-            <input
-              type="checkbox"
-              name="subjects"
-              value={subject}
-              defaultChecked={child.subjects?.includes(
-                subject as Child["subjects"][number],
-              )}
-            />
-            {subject === "English" ? "English Language Arts" : subject}
-          </label>
-        ))}
+        {(["Math", "English", "Science", "Social Studies"] as Subject[]).map(
+          (subject) => (
+            <label
+              className={styles.toggleRow}
+              key={subject}
+              data-subject={subject}
+            >
+              <span className={styles.rowTile}>
+                <SubjectIcon subject={subject} size={15} />
+              </span>
+              <span className={styles.toggleText}>
+                {subject === "English" ? "English Language Arts" : subject}
+              </span>
+              <input
+                type="checkbox"
+                className={styles.switch}
+                name="subjects"
+                value={subject}
+                defaultChecked={child.subjects?.includes(subject)}
+              />
+            </label>
+          ),
+        )}
       </fieldset>
-      <p className="small muted">
+      <p className={styles.formNote}>
         Grades 6–10 include draft US standards-based practice, with further
         coverage and educator review still in progress. Existing lessons can be
         finished. Earlier learning and prerequisite review are preserved.
       </p>
       {error && (
-        <p role="alert" className="error">
+        <p role="alert" className={`error ${styles.formMessage}`}>
           {error}
         </p>
       )}
-      {message && <p role="status">{message}</p>}
-      <button className="button" disabled={busy}>
-        {busy ? "Saving…" : "Save grade and subjects"}
-      </button>
+      {message && (
+        <p role="status" className={styles.formStatus}>
+          {message}
+        </p>
+      )}
+      <div className={styles.formFoot}>
+        <button className="button" disabled={busy}>
+          {busy ? "Saving…" : "Save grade and subjects"}
+        </button>
+      </div>
     </form>
   );
 }

@@ -45,6 +45,17 @@
   color: inherit;
   background: #e3eeb6;
   border-radius: 3px;
+  background: linear-gradient(#e3eeb6, #e3eeb6) left center / 100% 100%
+    no-repeat;
+  animation: evidence-mark 450ms ease-out both;
+}
+@keyframes evidence-mark {
+  from {
+    background-size: 0% 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
 }
 .inspectSource {
   border: none;
@@ -281,6 +292,9 @@
 .atomScene [data-active="true"] {
   stroke: #315744;
   stroke-width: 4;
+  transition:
+    stroke 200ms,
+    stroke-width 200ms;
 }
 .atomScene text {
   fill: #30483b;

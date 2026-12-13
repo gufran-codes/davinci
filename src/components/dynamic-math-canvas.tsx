@@ -3,6 +3,8 @@
 import type { CanvasAction } from "@/lib/teaching/whiteboard";
 import { FractionBar } from "./math-visuals";
 import { WrittenText } from "./live-whiteboard";
+import { TeachingTransformations } from "./teaching-transformations";
+import type { InspectVisual } from "@/lib/teaching/visual-reference";
 
 function latest<T extends CanvasAction["type"]>(
   actions: CanvasAction[],
@@ -203,7 +205,13 @@ function GraphStage({ actions }: { actions: CanvasAction[] }) {
   );
 }
 
-export function DynamicMathCanvas({ actions }: { actions: CanvasAction[] }) {
+export function DynamicMathCanvas({
+  actions,
+  onInspect,
+}: {
+  actions: CanvasAction[];
+  onInspect?: InspectVisual;
+}) {
   const lastClear = actions.findLastIndex(
     (action) =>
       action.type === "clearCanvas" || action.type === "clearTutorLayer",
@@ -222,6 +230,7 @@ export function DynamicMathCanvas({ actions }: { actions: CanvasAction[] }) {
       data-highlight={focus?.targetId}
     >
       <NumberLineStage actions={visible} />
+      <TeachingTransformations actions={visible} onInspect={onInspect} />
       <EquationStage actions={visible} />
       {bars && (
         <div className="action-fraction-bars">

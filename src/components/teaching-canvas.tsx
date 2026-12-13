@@ -1,13 +1,19 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, StepForward } from "lucide-react";
 import type { CanvasCue } from "@/lib/teaching/types";
 import type { CanvasAction } from "@/lib/teaching/whiteboard";
+import type { ConversationPresentation } from "@/lib/teaching/types";
+import { speechWords } from "@/lib/teaching/response-budget";
 import type { Visual } from "@/lib/types";
 import { MathVisual } from "./math-visuals";
 import { DynamicMathCanvas } from "./dynamic-math-canvas";
 import { LiveWhiteboard } from "./live-whiteboard";
 import { visibleWhiteboardActions } from "@/lib/teaching/whiteboard-playback";
+import type {
+  BoardFocus,
+  InspectVisual,
+} from "@/lib/teaching/visual-reference";
 function CanvasVisual({
   visual,
   onAnswer,
@@ -175,27 +181,56 @@ export function TeachingCanvas({
   words,
   onAnswer,
   actions = [],
+  retainedIds = [],
   speechDriven = false,
   speaking = false,
   blocked = false,
   onPauseSpeech,
   onInspect,
+  lesson,
+  teachingSteps = [],
 }: {
   cues: CanvasCue[];
   words: number;
   onAnswer: (answer: string) => void;
   actions?: CanvasAction[];
+  retainedIds?: string[];
   speechDriven?: boolean;
   speaking?: boolean;
   blocked?: boolean;
   onPauseSpeech?: () => void;
-  onInspect?: (label: string) => void;
+  onInspect?: (selection: Omit<BoardFocus, "turnId">, question: string) => void;
+  lesson?: ConversationPresentation["boardLesson"];
+  teachingSteps?: ConversationPresentation["teachingSteps"];
 }) {
+  const boardRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!lesson?.requested) return;
+    const board = boardRef.current;
+    const bounds = board?.getBoundingClientRect();
+    if (
+      board &&
+      bounds &&
+      (bounds.top < 0 || bounds.bottom > window.innerHeight)
+    )
+      board.scrollIntoView({ behavior: "instant", block: "start" });
+  }, [lesson?.requested]);
+  const beats = teachingSteps
+    .map((beat, index) => {
+      const atWord =
+        1 +
+        teachingSteps
+          .slice(0, index)
+          .reduce((total, previous) => total + speechWords(previous.speech), 0);
+      return { ...beat, atWord, index };
+    })
+    .filter((beat) => beat.board);
   const steps = [
     ...new Set([
       0,
       ...actions.map((a) => a.atWord),
       ...cues.map((c) => c.atWord),
+      ...(lesson ? beats.map((beat) => beat.atWord) : []),
     ]),
   ].sort((a, b) => a - b);
   const [playback, setPlayback] = useState({
@@ -208,6 +243,18 @@ export function TeachingCanvas({
   const cursor = followingSpeech
     ? words
     : (steps[Math.min(playback.step, steps.length - 1)] ?? 0);
+  const inspect: InspectVisual = (
+    actionId,
+    part,
+    question = "What does this part mean here?",
+  ) => {
+    if (blocked) return;
+    if (followingSpeech && speaking) onPauseSpeech?.();
+    onInspect?.(
+      { actionId, part, atWord: Math.max(0, Math.min(10000, cursor)) },
+      question,
+    );
+  };
   const step = Math.max(
     0,
     steps.findLastIndex((value) => value <= cursor),
@@ -239,7 +286,10 @@ export function TeachingCanvas({
     }));
   }
   const active = cues.filter((c) => c.atWord <= cursor),
-    activeActions = visibleWhiteboardActions(actions, cursor),
+    activeActions =
+      followingSpeech && cursor < 0
+        ? actions.filter((a) => retainedIds.includes(a.id))
+        : visibleWhiteboardActions(actions, cursor),
     model = [...active]
       .reverse()
       .find((c) => c.action === "show" || c.action === "clear"),
@@ -274,15 +324,22 @@ export function TeachingCanvas({
     return null;
   return (
     <section
+      ref={boardRef}
       className={`teaching-canvas ${focus ? "canvas-focused" : ""}`}
       aria-label="Teaching canvas"
+      data-board-lesson={Boolean(lesson)}
       data-whiteboard-paused={
-        blocked || (followingSpeech ? !speaking : !playback.playing)
+        blocked ||
+        (followingSpeech ? !speaking : !playback.playing) ||
+        (playback.replay === 0 &&
+          activeActions.length > 0 &&
+          activeActions.every((a) => retainedIds.includes(a.id)))
       }
     >
       <div className="whiteboard-heading">
         <div>
           <span className="eyebrow">OUR WHITEBOARD</span>
+          {lesson && <h2 className="board-lesson-title">{lesson.title}</h2>}
           <p>
             {followingSpeech
               ? speaking
@@ -331,6 +388,27 @@ export function TeachingCanvas({
           </div>
         )}
       </div>
+      {lesson && beats.length > 0 && (
+        <nav className="board-lesson-steps" aria-label="Explanation steps">
+          {beats.map((beat, i) => {
+            const visible = cursor >= beat.atWord;
+            const current =
+              visible && (!beats[i + 1] || cursor < beats[i + 1].atWord);
+            return (
+              <button
+                key={beat.index}
+                disabled={blocked}
+                aria-current={current ? "step" : undefined}
+                aria-label={`Explanation step ${i + 1}${visible ? `: ${beat.speech}` : " (not shown yet)"}`}
+                onClick={() => control(steps.indexOf(beat.atWord), false)}
+              >
+                <span>{i + 1}</span>
+                {current ? "Here now" : visible ? "Review" : "Next step"}
+              </button>
+            );
+          })}
+        </nav>
+      )}
       {activeActions.some(
         (a) =>
           ![
@@ -343,12 +421,18 @@ export function TeachingCanvas({
             "drawTimelineEvent",
             "showAtomModel",
           ].includes(a.type),
-      ) && <DynamicMathCanvas actions={activeActions} />}
+      ) && (
+        <DynamicMathCanvas
+          key={`math-${playback.replay}`}
+          actions={activeActions}
+          onInspect={inspect}
+        />
+      )}
       <LiveWhiteboard
-        key={playback.replay}
+        key={`whiteboard-${playback.replay}`}
         actions={activeActions}
         plan={actions}
-        onInspect={onInspect}
+        onInspect={inspect}
       />
       {fallbackVisuals.length > 0 && (
         <div className="canvas-models">

@@ -73,9 +73,19 @@ Model context is compacted while preserving task boundaries and teaching content
 
 `PRIMER_VOICE_END_DELAY_MS` tunes LiveKit pause detection (default 1200 ms,
 bounded to 800–4000 ms). Increase it if the tutor interrupts thinking pauses.
-The browser speech fallback keeps its separate timing. Generated explanations
-are validated as complete turns before speech; early model-to-audio streaming
-is not enabled by this optimization.
+The browser speech fallback keeps its separate timing. LiveKit explanations
+stream as complete, checked teaching steps; each combines one spoken sentence
+and an optional board action. Typed responses use the same format. A drawing
+is never required: candidates remain invisible unless selected and validated.
+An existing board stays in place until a useful new visual reaches its spoken
+step. Interrupted, unheard steps are not carried into conversation memory.
+
+Supported teaching animations now include equal-area fraction partitioning,
+checked two-step equation examples, particle focus, and progressive source
+highlights/timelines. “Ask about” controls send the exact displayed part/step;
+these questions do not grade an answer or spend an attempt. Pause, stepping,
+visual-only replay, and reduced motion remain available. See
+[the whiteboard guide](docs/LIVE_TEACHING_WHITEBOARD.md) for scope and checks.
 
 Conversation model requests, including repair calls, emit `model_usage` session
 events with role, request ID, elapsed time, token counts, and estimated USD.
@@ -91,7 +101,24 @@ node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scri
 ```
 
 This command makes billable requests and prints per-turn timing/usage, using
-a fresh temporary database rather than real student sessions.
+a fresh temporary database rather than real student sessions. Add `--stream`
+to measure first checked text, step counts and visual selection. Playback is
+simulated in that mode; it does not measure microphone-to-audio latency.
+
+The development lesson's **Voice latency** panel separates turn-decision wait,
+final transcription delay, first checked tutor text, TTS first bytes, and a
+device-level estimate of audible response onset. The phases overlap, so do not
+add them. After a live session, a read-only report joins these metrics with each
+interpreter/tutor/repair call and existing cost estimates:
+
+```bash
+node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/voice-report.ts --session=<session-uuid>
+```
+
+Replace `<session-uuid>` with the session response's ID (without angle brackets).
+This report makes no provider calls and prints no lesson text. Missing timings
+or costs stay unknown; browser audio-level measurements are not acoustic proof.
+Restart the app and voice worker to load the new timing correlation.
 
 The browser uses built-in speech services when the realtime provider block is
 not configured. With LiveKit configured, the worker uses Deepgram for STT and
@@ -104,13 +131,15 @@ navigation, hints, and canvas cues remain deterministic and server-owned:
 
 - `OPENAI_API_KEY` set → ambiguous or open-ended learner speech gets structured
   intent interpretation, and the speech renderer can make the policy-approved
-  tutor draft more conversational (max two sentences, ask-before-telling,
-  never reveals the answer). `OpenAITutorProvider` can also rephrase authored
+  tutor draft more conversational within the shared response budget and
+  question/answer-reveal policy. `OpenAITutorProvider` can also rephrase authored
   content and identify schoolwork skills from photos and PDFs. Both receive structured
   pedagogical state (grade, subject, mastery, strengths, weaknesses,
-  misconceptions, strategy evidence, the policy's decision) — never names or
-  transcripts. Every response is Zod-validated; anything invalid falls back to
-  authored content.
+  misconceptions, strategy evidence, the policy's decision). The conversation
+  path also receives the current utterance and bounded delivered dialogue, not
+  the unheard tail of generated speech. Structured outputs and board commands
+  are checked before delivery. Invalid complete responses fall back to authored
+  content; a stream already underway retains its checked prefix without replay.
 - Unset → `LocalTutorProvider`: the whole app runs on authored questions and
   deterministic tutoring templates. Common social turns, spoken answers,
   requests for explanations, progressive hints, and strategy changes still

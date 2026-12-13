@@ -18,6 +18,7 @@ import type { ConversationPresentation } from "../lib/teaching/types";
 import { guidedSteps } from "../lib/teaching/guided-steps";
 import { explanationStructure } from "../lib/teaching/explanation-structure";
 import { responseDepthRequest } from "../lib/teaching/response-budget";
+import { whiteboardRequest } from "../lib/conversation/whiteboard-request";
 
 export function dialogueMemory(s: LearningSession): DialogueMemory {
   return (memoryFor(s).dialogue ??= {
@@ -43,6 +44,7 @@ export function planDialogue(
   )
     memory.responseDepth = depth.depth;
   const parts = validateDialogue(turn.dialogue, transcript);
+  const boardRequested = whiteboardRequest(transcript) === "requested";
   turn.dialogue = parts;
   if (parts?.preference) memory.preference = parts.preference.style;
   let active = memory.gaps.find((gap) => gap.id === memory.activeGapId);
@@ -58,9 +60,18 @@ export function planDialogue(
       /^(?:i )?(?:still |don['’]t |do not )*(?:understand|get it|know)[.!]*$/i.test(
         transcript.trim(),
       ));
-  const focus = refersBack
-    ? (active?.question ?? memory.plan?.focusQuestion ?? s.question)
-    : s.question;
+  const visualQuestionId = s.teaching?.visualFocus?.questionId;
+  const visualQuestion =
+    visualQuestionId &&
+    (memory.plan?.focusQuestion.id === visualQuestionId
+      ? memory.plan.focusQuestion
+      : memory.gaps.find((gap) => gap.question.id === visualQuestionId)
+          ?.question);
+  const focus =
+    visualQuestion ||
+    (refersBack
+      ? (active?.question ?? memory.plan?.focusQuestion ?? s.question)
+      : s.question);
   if (parts?.resolution?.status === "resolved" && active && !parts.gap) {
     active.status = "resolved";
     active.resolutionEvidence = parts.resolution.evidence.slice(0, 500);
@@ -146,7 +157,12 @@ export function planDialogue(
         )
         .map((entry) => entry.approach)
     : [];
-  const request = parts?.request;
+  const request =
+    parts?.request ??
+    (boardRequested &&
+    !["reveal", "repeat", "wait", "end_session"].includes(turn.intent)
+      ? { kind: "explain" as const, text: transcript }
+      : undefined);
   const help = [
     "confused",
     "feedback",
@@ -176,9 +192,12 @@ export function planDialogue(
                     ? "social"
                     : "practice";
   const plan: DialoguePlan = {
+    boardRequested,
     mode,
     request: request?.text,
-    focusQuestion: structuredClone(refersBack ? focus : s.question),
+    focusQuestion: structuredClone(
+      refersBack || visualQuestion ? focus : s.question,
+    ),
     gapId: description ? active?.id : undefined,
     understood: active?.understood,
     failedApproaches: [
@@ -235,10 +254,8 @@ function exampleKey(q: Question) {
 
 function separateExample(q: Question, failed: string[] = []) {
   const conceptExample = authoredConceptExample(q);
-  if (conceptExample)
-    return failed.includes(exampleKey(conceptExample))
-      ? undefined
-      : conceptExample;
+  if (conceptExample && !failed.includes(exampleKey(conceptExample)))
+    return conceptExample;
   const worked = contentById[q.conceptId]?.lesson?.workedExample;
   if (worked && worked.prompt !== q.prompt && worked.answer !== q.answer) {
     const example = {
@@ -275,13 +292,31 @@ export function explanationDraft(
   completed = false,
 ) {
   const q = plan.focusQuestion;
-  const example = separateExample(q, plan.failedApproaches);
+  const shownExamples =
+    plan.mode === "worked_example"
+      ? dialogueMemory(s)
+          .explanations.filter(
+            (e) =>
+              e.questionId === q.id &&
+              e.mode === "worked_example" &&
+              e.deliveredText,
+          )
+          .map((e) => e.approach)
+      : [];
+  const example = separateExample(q, [
+    ...plan.failedApproaches,
+    ...shownExamples,
+  ]);
   const material = materialFor(q, example ?? q);
   const request =
     plan.request ??
     dialogueMemory(s).gaps.find((g) => g.id === plan.gapId)?.description ??
     "";
-  let draft = answerLessonQuestion(q, request, material.glossary);
+  const selected = memoryFor(s).visualFocus;
+  let draft =
+    selected && plan.mode !== "worked_example"
+      ? selected.description
+      : answerLessonQuestion(q, request, material.glossary);
   if (draft) plan.approach = "concept-connection";
   if (!draft && plan.focusStep) {
     draft = plan.focusStep.explanation;
@@ -389,7 +424,10 @@ export function recordDialogueExplanation(
       ].slice(-160);
   }
   if (existing) {
-    if (existing.deliveredText === existing.text) existing.deliveredText = text;
+    // A receipt can catch up with a streamed prefix before the next chunk is
+    // generated. Extending that prefix must never mark the new tail as heard.
+    if (source !== "voice" && existing.deliveredText === existing.text)
+      existing.deliveredText = text;
     existing.text = text;
   } else
     memory.explanations.push({

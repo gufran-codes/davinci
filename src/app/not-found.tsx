@@ -1,12 +1,19 @@
 import Link from "next/link";
+import { StatusScreen } from "@/components/status-screen";
+
 export default function NotFound() {
   return (
-    <main className="loading-screen">
-      <h1>A little off the path.</h1>
-      <p>We couldn’t find that page.</p>
+    <StatusScreen
+      code="404"
+      title="A little off the path."
+      text="We couldn’t find that page."
+    >
       <Link className="button" href="/app">
         Back to your space
       </Link>
-    </main>
+      <Link className="status-link" href="/">
+        Go to the home page
+      </Link>
+    </StatusScreen>
   );
 }

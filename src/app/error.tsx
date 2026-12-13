@@ -1,12 +1,17 @@
 "use client";
-export default function ErrorPage({ reset }: { reset: () => void }) {
+import { RotateCcw } from "lucide-react";
+import { StatusScreen } from "@/components/status-screen";
+
+export default function ErrorPage({ retry }: { retry: () => void }) {
   return (
-    <main className="loading-screen">
-      <h1>Let’s try that again.</h1>
-      <p>That didn’t load properly. Your saved learning is still here.</p>
-      <button className="button" onClick={reset}>
+    <StatusScreen
+      title="Let’s try that again."
+      text="That didn’t load properly. Your saved learning is still here."
+    >
+      <button className="button" onClick={() => retry()}>
+        <RotateCcw size={16} aria-hidden="true" />
         Try again
       </button>
-    </main>
+    </StatusScreen>
   );
 }

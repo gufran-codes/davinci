@@ -4,8 +4,22 @@ import { interpreterContext, speakerContext } from "./model-context";
 import { trackModelRequest, withModelUsage } from "./model-usage";
 import { one } from "./db";
 import { tutorInstructions } from "./tutor-instructions";
-import { closedSpeechChunks } from "../lib/conversation/speech-chunks";
-import { streamTutorSpeech, type SpeechDelivery } from "./voice/streaming-speech";
+import { closedTeachingSteps } from "../lib/conversation/teaching-step-stream";
+import {
+  teachingResponseSchema,
+  teachingStepInstructions,
+  type TeachingStep,
+} from "../lib/teaching/teaching-step";
+import {
+  teachingBoardContext,
+  checkedTeachingActions,
+  prepareTeachingSteps,
+} from "./teaching-board";
+import { resolveVisualFocus, visualQuestion } from "./visual-focus";
+import {
+  streamTutorSpeech,
+  type SpeechDelivery,
+} from "./voice/streaming-speech";
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { type UnderstoodTurn } from "../lib/conversation/intent";
@@ -32,7 +46,6 @@ import {
 } from "../lib/conversation/routine-turn";
 import { dialogueFocus } from "../lib/conversation/dialogue";
 import {
-  visualDirectionSchema,
   visualSources,
   type VisualDirection,
 } from "../lib/teaching/scene-plan";
@@ -109,26 +122,17 @@ const interpretation = z.object({
       .nullable(),
   }),
 });
-const renderedSpeech = z.object({
-  speech: z.string().trim().min(1).max(3000),
-  questionId: z.string(),
-  strategyId: z.string(),
-  visualDirection: visualDirectionSchema.nullable(),
-  teachingNote: z.string().min(1).max(160).nullable(),
-});
-const streamedSpeech = z.object({
-  questionId: z.string(),
-  strategyId: z.string(),
-  chunks: z.array(z.string().trim().min(1).max(1500)).min(1).max(16),
-});
 export interface ConversationInterpreter {
-  understand(input: {
-    transcript: string;
-    question: string;
-    choices?: string[];
-    state: ReturnType<typeof buildTeachingState>;
-    history: ReturnType<typeof conversationHistory>;
-  }, options?: { signal?: AbortSignal }): Promise<UnderstoodTurn>;
+  understand(
+    input: {
+      transcript: string;
+      question: string;
+      choices?: string[];
+      state: ReturnType<typeof buildTeachingState>;
+      history: ReturnType<typeof conversationHistory>;
+    },
+    options?: { signal?: AbortSignal },
+  ): Promise<UnderstoodTurn>;
 }
 export class OpenAIConversationInterpreter implements ConversationInterpreter {
   private client: OpenAI;
@@ -189,7 +193,10 @@ Normalize number words and unambiguous choice paraphrases, but preserve what was
 export interface ConversationSpeaker {
   stream?(
     input: Parameters<ConversationSpeaker["render"]>[0],
-    options: { signal: AbortSignal; onChunk: (chunk: string) => Promise<void> },
+    options: {
+      signal: AbortSignal;
+      onChunk: (chunk: TeachingStep) => Promise<void>;
+    },
   ): Promise<string>;
   render(input: {
     draft: string;
@@ -206,12 +213,14 @@ export interface ConversationSpeaker {
     responsePlan?: ReturnType<typeof responsePlan>;
     correction?: { checks: string[]; instruction: string };
     visualSources?: ReturnType<typeof visualSources>;
+    boardContext?: ReturnType<typeof teachingBoardContext>;
   }): Promise<
     | string
     | {
         speech: string;
         visualDirection: VisualDirection | null;
         teachingNote?: string | null;
+        steps?: TeachingStep[];
       }
   >;
 }
@@ -222,7 +231,10 @@ export class OpenAIConversationSpeaker implements ConversationSpeaker {
   }
   async stream(
     input: Parameters<ConversationSpeaker["render"]>[0],
-    options: { signal: AbortSignal; onChunk: (chunk: string) => Promise<void> },
+    options: {
+      signal: AbortSignal;
+      onChunk: (chunk: TeachingStep) => Promise<void>;
+    },
   ) {
     const settings = openAISettings("tutor");
     const identity = {
@@ -232,32 +244,45 @@ export class OpenAIConversationSpeaker implements ConversationSpeaker {
     let snapshot = "";
     let emitted = 0;
     const response = await trackModelRequest("tutor", async () => {
-      const stream = this.client.responses.stream({
-        ...settings.request,
-        store: false,
-        instructions: `${tutorInstructions}\nSTREAMED VOICE FORMAT\nReturn questionId, strategyId, then chunks in that order. Each chunk is one complete, short spoken sentence, ending in punctuation. Put the useful answer in the first chunk. Do not split a sentence, equation, or the verbatim requiredQuestion across chunks. Each chunk must make sense on its own; do not announce or promise information in a later chunk. Together the chunks must obey the SAME total speechBudget. Never add filler to make more chunks. A one-sentence answer is ideal when sufficient. Use only the existing board; no new visualDirection or teachingNote in this format.`,
-        input: JSON.stringify(speakerContext(input)),
-        text: { format: zodTextFormat(streamedSpeech, "tutor_speech_chunks") },
-      }, { ...settings.options, signal: options.signal });
+      const stream = this.client.responses.stream(
+        {
+          ...settings.request,
+          store: false,
+          instructions: `${tutorInstructions}\n${teachingStepInstructions}`,
+          input: JSON.stringify(speakerContext(input)),
+          text: {
+            format: zodTextFormat(
+              teachingResponseSchema,
+              "tutor_teaching_steps",
+            ),
+          },
+        },
+        { ...settings.options, signal: options.signal },
+      );
       try {
         for await (const event of stream) {
           options.signal.throwIfAborted();
           if (event.type !== "response.output_text.delta") continue;
           snapshot += event.delta;
-          const chunks = closedSpeechChunks(snapshot, identity);
-          while (emitted < chunks.length) await options.onChunk(chunks[emitted++]);
+          const chunks = closedTeachingSteps(snapshot, identity);
+          while (emitted < chunks.length)
+            await options.onChunk(chunks[emitted++]);
         }
         return await stream.finalResponse();
       } finally {
         stream.abort();
       }
     });
-    if (response.status !== "completed") throw Error("Incomplete speech response");
-    const output = streamedSpeech.parse(response.output_parsed);
-    if (output.questionId !== identity.questionId || output.strategyId !== identity.strategyId)
+    if (response.status !== "completed")
+      throw Error("Incomplete speech response");
+    const output = teachingResponseSchema.parse(response.output_parsed);
+    if (
+      output.questionId !== identity.questionId ||
+      output.strategyId !== identity.strategyId
+    )
       throw Error("Speech task identity changed");
     noteOpenAISuccess();
-    return output.chunks.join(" ");
+    return output.steps.map((step) => step.speech).join(" ");
   }
   async render(input: Parameters<ConversationSpeaker["render"]>[0]) {
     const settings = openAISettings("tutor");
@@ -266,23 +291,29 @@ export class OpenAIConversationSpeaker implements ConversationSpeaker {
         {
           ...settings.request,
           store: false,
-          instructions: tutorInstructions,
+          instructions: `${tutorInstructions}\n${teachingStepInstructions}`,
           input: JSON.stringify(speakerContext(input)),
-          text: { format: zodTextFormat(renderedSpeech, "tutor_speech") },
+          text: {
+            format: zodTextFormat(
+              teachingResponseSchema,
+              "tutor_teaching_steps",
+            ),
+          },
         },
         settings.options,
       ),
     );
-    const output = renderedSpeech.parse(response.output_parsed);
+    const output = teachingResponseSchema.parse(response.output_parsed);
     noteOpenAISuccess();
     // Identity is checked in code; an answer to a different task/strategy is
     // retried through the same quality guard as invalid wording.
     return output.questionId === input.responsePlan?.task.questionId &&
       output.strategyId === input.responsePlan?.strategyId
       ? {
-          speech: output.speech,
-          visualDirection: output.visualDirection,
-          teachingNote: output.teachingNote,
+          speech: output.steps.map((step) => step.speech).join(" "),
+          visualDirection: null,
+          teachingNote: null,
+          steps: output.steps,
         }
       : "";
   }
@@ -343,6 +374,7 @@ async function renderConversationSpeech(
     const plan = responsePlan(next);
     const renderInput: Parameters<ConversationSpeaker["render"]>[0] = {
       responsePlan: plan,
+      boardContext: teachingBoardContext(next),
       visualSources: next.assistance > 0 ? visualSources(presentation) : [],
       openingTurn,
       wordLimit: plan.speechBudget.maxWords,
@@ -374,11 +406,38 @@ async function renderConversationSpeech(
     };
     if (delivery && speechRenderer.stream)
       return await streamTutorSpeech(child, next, delivery, (onChunk) =>
-        speechRenderer.stream!(renderInput, { signal: delivery.signal, onChunk }),
+        speechRenderer.stream!(renderInput, {
+          signal: delivery.signal,
+          onChunk,
+        }),
       );
     let rendered = await speechRenderer.render(renderInput);
     let speech = typeof rendered === "string" ? rendered : rendered.speech;
-    let checks = responseQuality(next, speech);
+    const check = (
+      value: Awaited<ReturnType<ConversationSpeaker["render"]>>,
+      text: string,
+    ) => {
+      const checks = responseQuality(next, text);
+      if (typeof value !== "string" && value.steps) {
+        value.steps = prepareTeachingSteps(next, value.steps);
+        try {
+          checkedTeachingActions(
+            next,
+            value.steps,
+            renderInput.boardContext!.candidates,
+          );
+        } catch {
+          checks.push("invalid_teaching_step");
+        }
+      }
+      if (
+        presentation.boardLesson &&
+        (typeof value === "string" || !value.steps?.some((step) => step.board))
+      )
+        checks.push("requested_whiteboard_missing");
+      return checks;
+    };
+    let checks = check(rendered, speech);
     const firstChecks = [...checks];
     let attempts = 1;
     if (checks.length) {
@@ -391,7 +450,7 @@ async function renderConversationSpeech(
         },
       });
       speech = typeof rendered === "string" ? rendered : rendered.speech;
-      checks = responseQuality(next, speech);
+      checks = check(rendered, speech);
     }
     const quality = {
       attempts,
@@ -399,19 +458,33 @@ async function renderConversationSpeech(
       usedFallback: checks.length > 0,
     };
     if (checks.length) speech = renderInput.draft;
-    if (openingTurn && !/\b(?:hi|hello|hey|welcome)\b/i.test(speech))
+    if (openingTurn && !/\b(?:hi|hello|hey|welcome)\b/i.test(speech)) {
       speech = `Hi, I’m Da Vinci. ${speech}`;
+      if (typeof rendered !== "string" && rendered.steps?.length)
+        rendered.steps.unshift({ speech: "Hi, I’m Da Vinci.", board: null });
+    }
     return replaceTutorSpeech(child, id, {
       turnId: presentation.turnId,
       version: next.version,
       spokenText: speech,
       quality,
+      teaching:
+        !checks.length && typeof rendered !== "string" && rendered.steps
+          ? {
+              steps: rendered.steps,
+              candidates: renderInput.boardContext!.candidates,
+            }
+          : undefined,
       teachingNote: typeof rendered === "string" ? null : rendered.teachingNote,
       visualDirection:
         typeof rendered === "string" ? null : rendered.visualDirection,
     });
   } catch (error) {
-    if (delivery?.signal.aborted || (delivery && error instanceof HttpError && error.status === 409)) throw error;
+    if (
+      delivery?.signal.aborted ||
+      (delivery && error instanceof HttpError && error.status === 409)
+    )
+      throw error;
     noteOpenAIFailure(error, "speech renderer");
     return sessionById(id);
   }
@@ -471,9 +544,15 @@ async function performConversationTurn(
       id,
       input.requestId,
     )
-  )
-    { await delivery?.onState(s); return s; }
-  const local = interpretStudentTurn(input.transcript, s, input.source);
+  ) {
+    await delivery?.onState(s);
+    return s;
+  }
+  const visualFocus = resolveVisualFocus(s, input.transcript, input.boardFocus);
+  if (s.teaching) s.teaching.visualFocus = visualFocus;
+  const local = visualFocus
+    ? visualQuestion(input.transcript, visualFocus)
+    : interpretStudentTurn(input.transcript, s, input.source);
   if (
     input.version !== s.version &&
     !["finish", "end_session"].includes(local.intent)
@@ -486,6 +565,7 @@ async function performConversationTurn(
     (openAIAvailable() ? new OpenAIConversationInterpreter() : undefined);
   if (
     interpreter &&
+    !visualFocus &&
     (needsSemanticUnderstanding(understood, input.source, input.transcript) ||
       (input.source !== "canvas" &&
         understood.intent === "answer" &&
@@ -493,23 +573,26 @@ async function performConversationTurn(
         !s.question.choices?.includes(understood.answer ?? "")))
   ) {
     try {
-      understood = await interpreter.understand({
-        transcript: input.transcript,
-        question: dialogueFocus(s).prompt,
-        choices:
-          dialogueFocus(s).kind === "answer" ? s.question.choices : undefined,
-        state: buildTeachingState(s, learnerFor(child.id), {
-          grade: child.grade,
-          age: child.age,
-        }),
-        history: conversationHistory(child.id, id)
-          .slice(-6)
-          .map((turn) => ({
-            ...turn,
-            student_transcript: turn.student_transcript.slice(0, 500),
-            spoken_tutor_text: turn.spoken_tutor_text.slice(0, 600),
-          })),
-      }, { signal: delivery?.signal });
+      understood = await interpreter.understand(
+        {
+          transcript: input.transcript,
+          question: dialogueFocus(s).prompt,
+          choices:
+            dialogueFocus(s).kind === "answer" ? s.question.choices : undefined,
+          state: buildTeachingState(s, learnerFor(child.id), {
+            grade: child.grade,
+            age: child.age,
+          }),
+          history: conversationHistory(child.id, id)
+            .slice(-6)
+            .map((turn) => ({
+              ...turn,
+              student_transcript: turn.student_transcript.slice(0, 500),
+              spoken_tutor_text: turn.spoken_tutor_text.slice(0, 600),
+            })),
+        },
+        { signal: delivery?.signal },
+      );
       interpretationSource = "model";
       const validated = validateDialogue(understood.dialogue, input.transcript);
       understood.dialogue = {
@@ -584,15 +667,31 @@ async function performConversationTurn(
   await delivery?.onState(next);
   if (next.version === s.version) return next;
   let emitted = false;
-  const result = await renderConversationSpeech(child, id, next, speaker, delivery ? {
-    ...delivery,
-    async onSpeech(session, delta) {
-      emitted = true;
-      await delivery.onSpeech(session, delta);
-    },
-  } : undefined);
+  const result = await renderConversationSpeech(
+    child,
+    id,
+    next,
+    speaker,
+    delivery
+      ? {
+          ...delivery,
+          async onSpeech(session, delta) {
+            emitted = true;
+            await delivery.onSpeech(session, delta);
+          },
+        }
+      : undefined,
+  );
   delivery?.signal.throwIfAborted();
-  if (delivery && !emitted && result.conversation && result.state !== "COMPLETE")
-    await delivery.onSpeech(result, result.conversation.spokenText ?? result.conversation.text);
+  if (
+    delivery &&
+    !emitted &&
+    result.conversation &&
+    result.state !== "COMPLETE"
+  )
+    await delivery.onSpeech(
+      result,
+      result.conversation.spokenText ?? result.conversation.text,
+    );
   return result;
 }

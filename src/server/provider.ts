@@ -165,6 +165,8 @@ export function buildTeachingState(
         createdAt: entry.createdAt,
       })),
     academicContext: {
+      currentTurnId: session.conversation?.turnId,
+      visualFocus: memory.visualFocus,
       activeTask: taskSnapshot(session),
       studentInputTask: memory.lastTurnTrace?.inputTask,
       interpretedUtterance: memory.lastTurnTrace?.interpretation,

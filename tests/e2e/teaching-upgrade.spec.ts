@@ -36,7 +36,7 @@ test("grade navigation, parent answer controls, reveal teaching and persistent s
   expect(response.ok()).toBeTruthy();
   await page.goto(`/learn/${child.id}/session`);
   await expect(
-    page.getByRole("heading", { name: "Which choice fits best?" }),
+    page.getByRole("heading", { name: "Choose your answer" }),
   ).toBeVisible();
   const option = page.getByRole("button", { name: /B 2\/4/ });
   await option.click();
@@ -52,6 +52,9 @@ test("grade navigation, parent answer controls, reveal teaching and persistent s
     page.getByRole("button", { name: "Try a fresh question" }),
   ).toBeVisible();
   const board = page.getByRole("region", { name: "Shared whiteboard" });
+  // The student's working board is collapsed by default.
+  const openBoard = () => page.getByText("Open your working board").click();
+  await openBoard();
   await board.getByRole("button", { name: "text", exact: true }).click();
   await page.getByLabel("Text or equation").fill("1/2 = 2/4");
   await page
@@ -60,6 +63,7 @@ test("grade navigation, parent answer controls, reveal teaching and persistent s
   await board.getByRole("button", { name: "Save work", exact: true }).click();
   await expect(board.getByRole("status")).toHaveText("Work saved");
   await page.reload();
+  await openBoard();
   await expect(board.getByText("1/2 = 2/4", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Try a fresh question" }).click();
   await expect(
