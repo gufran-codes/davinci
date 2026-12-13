@@ -19,19 +19,29 @@ export async function readVoiceTurn(
   let buffer = "";
   let sequence = 0;
   let ended = false;
-  const abort = () => { void reader.cancel().catch(() => {}); };
+  const abort = () => {
+    void reader.cancel().catch(() => {});
+  };
   signal.addEventListener("abort", abort, { once: true });
   const packet = async (line: string) => {
     if (line.length > 1_000_000) throw Error("Voice packet too large");
     const value = JSON.parse(line) as VoiceTurnPacket;
-    if (!value || ended || value.requestId !== requestId || value.sequence !== sequence++)
+    if (
+      !value ||
+      ended ||
+      value.requestId !== requestId ||
+      value.sequence !== sequence++
+    )
       throw Error("Out-of-order voice stream");
     if (!["state", "speech", "done", "error"].includes(value.type))
       throw Error("Unknown voice packet");
     if (value.type === "state" || value.type === "speech") {
       if (!value.session || !Number.isInteger(value.session.version))
         throw Error("Invalid voice state");
-      if (value.type === "speech" && (typeof value.delta !== "string" || !value.session.conversation))
+      if (
+        value.type === "speech" &&
+        (typeof value.delta !== "string" || !value.session.conversation)
+      )
         throw Error("Invalid voice speech");
     }
     if (value.type === "done" || value.type === "error") ended = true;
@@ -42,7 +52,9 @@ export async function readVoiceTurn(
       signal.throwIfAborted();
       const { done, value } = await reader.read();
       signal.throwIfAborted();
-      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      buffer += done
+        ? decoder.decode()
+        : decoder.decode(value, { stream: true });
       let newline: number;
       while ((newline = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, newline);

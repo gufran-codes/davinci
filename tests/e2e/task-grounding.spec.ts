@@ -40,7 +40,10 @@ for (const [skill, phrase] of [
     await expect(choice).toHaveAttribute("aria-pressed", "true");
     await page.setViewportSize({ width: 1024, height: 900 });
     const optionsBounds = await options.boundingBox();
-    const board = page.getByRole("region", { name: "Teaching canvas", exact: true });
+    const board = page.getByRole("region", {
+      name: "Teaching canvas",
+      exact: true,
+    });
     if (await board.count()) {
       const canvasBounds = await board.boundingBox();
       expect(optionsBounds!.y).toBeLessThan(canvasBounds!.y);

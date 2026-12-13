@@ -3,6 +3,7 @@ import type { PublicSession } from "@/server/provider";
 import type { ConversationPresentation } from "@/lib/teaching/types";
 import type { VoiceCallbacks, VoiceTransport } from "./transport";
 import { SpeechProgress } from "./speech-progress";
+import { PlaybackLatency, voiceLatencySchema } from "@/lib/voice-latency";
 export class LiveKitVoiceTransport implements VoiceTransport {
   private room = new Room({
     audioCaptureDefaults: {
@@ -15,6 +16,7 @@ export class LiveKitVoiceTransport implements VoiceTransport {
   private current: ConversationPresentation | undefined;
   private lastServerTurn = "";
   private progress = new SpeechProgress();
+  private latency = new PlaybackLatency();
   private intentionalDisconnect = false;
   private agentReady: (() => void) | undefined;
   private rejectReady: ((error: Error) => void) | undefined;
@@ -73,8 +75,11 @@ export class LiveKitVoiceTransport implements VoiceTransport {
           );
         }
         if (data.type === "session" && data.session?.conversation) {
-          const continuing = data.progressive === true && this.current?.turnId === data.session.conversation.turnId;
+          const continuing =
+            data.progressive === true &&
+            this.current?.turnId === data.session.conversation.turnId;
           this.current = data.session.conversation;
+          this.latency.text(this.current!.turnId, performance.now());
           this.progress.reset(
             this.current!.turnId,
             this.current!.spokenText ?? this.current!.text,
@@ -100,8 +105,10 @@ export class LiveKitVoiceTransport implements VoiceTransport {
           const count = this.progress.finish(data.turnId, data.words);
           if (count !== null) this.callbacks.onBoundary(count);
         }
-        if (data.type === "latency" && data.metric)
-          this.callbacks.onMetric(data.metric);
+        if (data.type === "latency" && data.metric) {
+          const parsed = voiceLatencySchema.safeParse(data.metric);
+          if (parsed.success) this.callbacks.onMetric(parsed.data);
+        }
       } catch {
         /* Ignore unrelated room packets. */
       }
@@ -139,6 +146,7 @@ export class LiveKitVoiceTransport implements VoiceTransport {
     });
     this.room.on(RoomEvent.Disconnected, () => {
       if (this.intentionalDisconnect) return;
+      this.latency.cancel();
       this.rejectReady?.(Error("Voice disconnected while connecting."));
       clearInterval(this.levelTimer);
       this.progress.stop(true);
@@ -166,13 +174,28 @@ export class LiveKitVoiceTransport implements VoiceTransport {
       new TextEncoder().encode(JSON.stringify({ type: "join" })),
       { reliable: true },
     );
-    this.levelTimer = setInterval(
-      () =>
-        this.callbacks.onAudioLevel?.(
-          Math.min(1, this.room.localParticipant.audioLevel ?? 0),
-        ),
-      80,
-    );
+    this.levelTimer = setInterval(() => {
+      const local = this.room.localParticipant.audioLevel ?? 0;
+      const remote = [...this.room.remoteParticipants.values()].filter(
+        (p) => p.identity.startsWith("agent-") || p.kind === 4,
+      );
+      const tutorLevel = Math.max(0, ...remote.map((p) => p.audioLevel ?? 0));
+      this.callbacks.onAudioLevel?.(Math.min(1, local));
+      if (local > 0.025 && tutorLevel < 0.025)
+        this.latency.userAudio(performance.now());
+      if (
+        tutorLevel > 0.025 &&
+        this.room.canPlaybackAudio &&
+        this.elements.some((e) => !e.paused && !e.muted)
+      ) {
+        const metric = this.latency.audio(
+          performance.now(),
+          Date.now(),
+          "browser_audio_level_estimate",
+        );
+        if (metric) this.callbacks.onMetric(metric);
+      }
+    }, 80);
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
@@ -217,6 +240,7 @@ export class LiveKitVoiceTransport implements VoiceTransport {
     }
   }
   interrupt() {
+    this.latency.cancel();
     this.progress.stop(true);
     this.callbacks.onInterrupt();
     void this.room.localParticipant.publishData(
@@ -225,6 +249,7 @@ export class LiveKitVoiceTransport implements VoiceTransport {
     );
   }
   disconnect() {
+    this.latency.cancel();
     this.progress.stop(true);
     this.intentionalDisconnect = true;
     this.rejectReady?.(Error("Voice connection cancelled."));

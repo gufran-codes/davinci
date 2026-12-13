@@ -1,5 +1,31 @@
 # Da Vinci generative UI
 
+## Current implementation — 19 October 2026
+
+The conversation renderer now returns a single sequence of checked teaching
+steps, not independently generated speech and a later visual plan. Each step
+has one sentence and an optional board selection. There is no extra planner
+model call and no new visual service. `visualDirection`/`teachingNote` below
+describe the earlier response format and remain only on compatibility paths.
+
+Added source-backed transformations: equivalent-fraction partitioning with
+fixed colored area, checked two-step balance-equation examples, atom-particle
+focus, and progressive exact-quote emphasis. Later transformations require
+their earlier stages in earlier spoken steps. Existing SVG pen strokes remain
+for selected short notes. Speech-only turns keep the already-delivered board.
+
+Students can ask about a specific displayed step, particle, source or event.
+Server-validated references carry that state into the tutor's context without
+grading an answer or consuming an attempt. “Another example” excludes already
+delivered checked examples. Unknown atom counts, invalid source quotes, stale
+references and premature solution stages are rejected. These are supported
+interactive primitives, not an unrestricted scientific illustration engine.
+
+See [the current whiteboard guide](LIVE_TEACHING_WHITEBOARD.md) and
+[timing/continuity notes](tutor-response-budgets.md). The October 10 API-key
+failure below is historical, not a fresh diagnosis. This phase was tested
+without paid provider calls; a live microphone check remains necessary.
+
 ## Implemented source-scene pipeline (10 October 2026)
 
 The tutoring pipeline compiles approved source content into progressive CanvasActions: source evidence with exact-quote emphasis, curriculum-authored SVG connections, zero-based bar comparisons from numeric two-column tables, timelines, and separate-example calculations. Existing fraction bars, arrays, geometry and guided math remain in use. **No visual is a valid result.** The active question and its copied scenario are removed from the whiteboard, not repackaged into generic cards or flowcharts.
@@ -22,7 +48,7 @@ Updated 6 October 2026 after the user identified https://jev-ai.pro/. This indep
 
 Jev evaluates typed questions against supplied state and chooses among provided candidates. It does not generate React components or tutor explanations. See the [official introduction](https://docs.typesafe.ai/introduction). The [CopilotKit generative UI example](https://docs.showcase.copilotkit.ai/cookbook/jev-generative-ui) likewise uses prepared controls and application-owned rendering.
 
-## Recommended architecture
+## Earlier proposed architecture (not the current implementation)
 
 Student input → existing learner model and TeachingDecision → allowed component candidates → Jev chooses a candidate → code validates it → existing CanvasAction/React renderer → student interaction → existing assessment and memory updates.
 

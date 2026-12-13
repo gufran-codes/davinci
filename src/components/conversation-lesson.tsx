@@ -23,6 +23,8 @@ import type { PublicSession } from "@/server/provider";
 import { api } from "./forms";
 import { SharedWhiteboard } from "./shared-whiteboard";
 import { TeachingCanvas } from "./teaching-canvas";
+import type { BoardFocus } from "@/lib/teaching/visual-reference";
+import { latencyRows } from "@/lib/voice-latency";
 import { BrowserVoiceTransport } from "./voice/browser";
 import type {
   SpeechReceipt,
@@ -57,13 +59,18 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
     queued = useRef<{
       text: string;
       source: "voice" | "text" | "canvas";
+      boardFocus?: BoardFocus;
     } | null>(null),
     heard = useRef<SpeechReceipt | undefined>(undefined),
     active = useRef(false),
     connectionEpoch = useRef(0),
     connecting = useRef(false),
     sendRef = useRef<
-      (text: string, source: "voice" | "text" | "canvas") => void
+      (
+        text: string,
+        source: "voice" | "text" | "canvas",
+        boardFocus?: BoardFocus,
+      ) => void
     >(() => {});
   const disconnect = useCallback(() => {
     connectionEpoch.current++;
@@ -84,6 +91,11 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
         (ending.current && next.state !== "COMPLETE")
       )
         return;
+      const continuing =
+        next.conversation?.turnId === current.current.conversation?.turnId &&
+        (next.conversation?.spokenText ?? "").startsWith(
+          current.current.conversation?.spokenText ?? "",
+        );
       current.current = next;
       setSession(next);
       if (next.state === "COMPLETE") {
@@ -95,9 +107,9 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
       }
       if (next.conversation) {
         if (active.current) {
-          setWords(-1);
+          if (!continuing) setWords(-1);
           transport.current?.speak(next.conversation);
-        } else setWords(-1);
+        } else if (!continuing) setWords(-1);
       }
     },
     [disconnect, router],
@@ -153,7 +165,11 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
     }
   }, [apply, disconnect]);
   const send = useCallback(
-    async (text: string, source: "voice" | "text" | "canvas") => {
+    async (
+      text: string,
+      source: "voice" | "text" | "canvas",
+      boardFocus?: BoardFocus,
+    ) => {
       if (
         !text.trim() ||
         ending.current ||
@@ -165,7 +181,7 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
         return;
       }
       if (pending.current) {
-        queued.current = { text, source };
+        queued.current = { text, source, boardFocus };
         transport.current?.interrupt();
         return;
       }
@@ -184,6 +200,7 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
             version: s.version,
             transcript: text.trim(),
             source,
+            boardFocus,
             heard: heard.current,
           },
         );
@@ -211,14 +228,14 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
         const next = queued.current;
         queued.current = null;
         if (next && !ending.current && current.current.state !== "COMPLETE")
-          sendRef.current(next.text, next.source);
+          sendRef.current(next.text, next.source, next.boardFocus);
       }
     },
     [apply, finish],
   );
   useEffect(() => {
-    sendRef.current = (text, source) => {
-      void send(text, source);
+    sendRef.current = (text, source, boardFocus) => {
+      void send(text, source, boardFocus);
     };
   }, [send]);
   const connect = useCallback(async () => {
@@ -296,8 +313,16 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
         if (epoch === connectionEpoch.current) setStatus("listening");
       },
       onMetric: (metric: VoiceLatencyMetric) => {
-        if (epoch === connectionEpoch.current)
-          setLatency((current) => [...current.slice(-7), metric]);
+        if (epoch === connectionEpoch.current) {
+          setLatency((current) => [...current.slice(-31), metric]);
+          if (metric.type === "playback")
+            void fetch(`/api/sessions/${current.current.id}/voice-metrics`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(metric),
+              signal: AbortSignal.timeout(3000),
+            }).catch(() => {});
+        }
       },
       onAudioLevel: (level: number) => {
         if (epoch === connectionEpoch.current) setAudioLevel(level);
@@ -606,6 +631,9 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
               key={p?.turnId ?? session.question.id}
               cues={p?.cues ?? []}
               actions={p?.canvasActions ?? []}
+              lesson={p?.boardLesson}
+              teachingSteps={p?.teachingSteps}
+              retainedIds={p?.boardBase?.map((a) => a.id)}
               words={words}
               speechDriven={voice || status === "connecting"}
               speaking={status === "speaking" && !playbackBlocked}
@@ -614,8 +642,9 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
                 transport.current?.interrupt();
                 setStatus("listening");
               }}
-              onInspect={(label) =>
-                void send(`What does “${label}” mean here?`, "text")
+              onInspect={(selection, question) =>
+                p &&
+                void send(question, "text", { ...selection, turnId: p.turnId })
               }
               onAnswer={(answer) => void send(answer, "canvas")}
             />
@@ -724,7 +753,11 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
                   "Answer naturally, or tell me what feels confusing."}
               </p>
               <div className="conversation-shortcuts educator-actions">
-                {["I need a hint", "Show me another way"].map((text) => (
+                {[
+                  "I need a hint",
+                  "Show me another way",
+                  "Teach me on the whiteboard",
+                ].map((text) => (
                   <button
                     key={text}
                     disabled={busy}
@@ -790,7 +823,27 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
           {process.env.NODE_ENV === "development" && latency.length > 0 && (
             <details className="voice-debugger">
               <summary>Voice latency</summary>
-              <pre>{JSON.stringify(latency, null, 2)}</pre>
+              <dl>
+                {latencyRows(latency).map((row) => (
+                  <div key={row.label}>
+                    <dt>{row.label}</dt>
+                    <dd>
+                      {row.value === undefined
+                        ? "Not measured"
+                        : `${row.value} ms`}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <p>
+                Only matching turn measurements are shown together. Stages may
+                overlap; do not add them. Playback uses a device-level estimate,
+                not an acoustic recording.
+              </p>
+              <details>
+                <summary>Timing records</summary>
+                <pre>{JSON.stringify(latency, null, 2)}</pre>
+              </details>
             </details>
           )}
           {process.env.NODE_ENV === "development" && session.teachingDebug && (

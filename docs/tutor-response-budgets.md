@@ -65,4 +65,73 @@ npm run typecheck
 
 These checks establish routing and response bounds, not live provider latency.
 Restart the voice worker to load `agents/primer.ts` and `agents/persistence.ts`.
-Progressive speech delivery and turn-detector tuning are subsequent work.
+Turn-detector tuning remains separate from the work below.
+
+## Conversation continuity and unified teaching steps — October 19, 2026
+
+The conversation speaker now uses the same structured teaching steps for typed
+and streamed voice responses. Each step contains one complete spoken sentence
+(the exact required question is an exception) and an optional board command.
+Code waits for a fully closed JSON object, validates task identity, cumulative
+speech bounds and drawing references, and then persists speech and actions
+together. No extra planner model call is added. Once a prefix has been emitted,
+it cannot be rewritten or replayed by a repair; an interruption stops delivery.
+
+The board defaults to no new drawing. The model can select checked, code-owned
+visual candidates or write a short verbatim principle from the current sentence.
+It cannot generate executable drawing code or invent numerical parameters.
+Candidate availability does not imply that a visual is useful. A schema-valid
+selection is not proof of pedagogical usefulness; the selection prompt, source
+checks and classroom evaluation are still necessary. There is no automatic
+question copy or first-sentence note. New actions start with their spoken step;
+the previous delivered board is retained without reanimating until then.
+
+Continuity includes the student's checked answer, stated understanding and doubt,
+plus the last delivered explanations, failed mechanisms and the active gap's
+earlier explanation even after a tangent. Speaker context excludes the current
+authored draft from delivered history. Voice delivery receipts are authoritative:
+generating a new chunk must never mark it as heard just because the previous
+receipt had caught up. These are bounded behavioral improvements, not a claim
+that the model can diagnose every misunderstanding or replace educator review.
+
+Focused checks cover interrupted tails, stale writers, board dependencies,
+optional visuals, retained notes, progressive playback, reduced motion and
+compound-answer continuity. Synthetic live checks used both a speech-only reply
+and a reply selecting a fraction visual, without fallback. After tightening the
+sentence-step contract, a final live probe returned four steps: first checked
+text at 5.284 seconds and full response at 7.723 seconds. This single sample is
+not a latency benchmark and excludes speech recognition, TTS and audio playback.
+The board uses the existing SVG/handwriting renderer; a broader generative
+animation library is not part of this change.
+
+## Visual questions and full voice timing — October 19 follow-up
+
+Validated board questions now bypass interpretation and go directly to the
+tutor with the selected visible state. This is a narrow fast path, not a
+shortcut for ordinary answer reasoning. Requests for another example exclude
+already-delivered examples; attempts and the assessment question stay intact.
+New fraction, balance-equation, particle and source-emphasis primitives use the
+same teaching-step stream, without extra model requests or animation services.
+
+Worker metrics now carry request/turn/speech-handle IDs. End-of-utterance wait,
+final-transcript delay, orchestration first checked text, and TTS first audio
+bytes are separate. Streaming STT audio duration is no longer mislabeled as
+recognition latency. The browser samples local/remote audio levels to estimate
+speech-end → audible-response time; speech synthesis fallback records its
+start event instead. Interruption/disconnection cancels pending measurements.
+These are device-level estimates, not acoustic recordings or frame-accurate
+speech marks, and overlapping stages must not be summed.
+
+The development UI shows correlated timings and missing measurements honestly.
+Device measurements are saved through an authenticated session endpoint;
+telemetry is bounded and never blocks lesson delivery. `scripts/voice-report.ts`
+opens the configured database read-only and joins the latest 20 requests with
+model usage, including individual interpreter/tutor/repair calls. It emits no
+student text and makes no provider requests. Unknown costs remain null; voice
+service cost is not included. Model and pause-detection settings are unchanged.
+
+The focused automated checks use temporary databases and injected responses.
+Six Chrome checks cover transformations, references, progressive playback,
+replay, mobile layout and reduced motion. Actual end-to-end voice latency has
+not been measured in this follow-up; restart both processes and use a live
+microphone session to collect that evidence.

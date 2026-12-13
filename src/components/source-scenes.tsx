@@ -3,6 +3,7 @@
 import type { CSSProperties } from "react";
 import type { CanvasAction } from "@/lib/teaching/whiteboard";
 import styles from "./live-whiteboard.module.css";
+import type { InspectVisual } from "@/lib/teaching/visual-reference";
 
 function SourceQuote({
   text,
@@ -33,7 +34,7 @@ export function SourceScenes({
 }: {
   actions: CanvasAction[];
   plan: CanvasAction[];
-  onInspect?: (label: string) => void;
+  onInspect?: InspectVisual;
 }) {
   const active = new Set(actions.map((a) => a.id));
   const cards = plan.filter((a) => a.type === "showEvidenceCard");
@@ -68,12 +69,28 @@ export function SourceScenes({
                     <span>{a.heading}</span>
                   </header>
                   <p>
-                    <SourceQuote text={a.text} highlights={a.highlights} />
+                    <SourceQuote
+                      text={a.text}
+                      highlights={[
+                        ...a.highlights,
+                        ...actions.flatMap((h) =>
+                          h.type === "highlightEvidence" && h.targetId === a.id
+                            ? [h.quote]
+                            : [],
+                        ),
+                      ]}
+                    />
                   </p>
                   {onInspect && (
                     <button
                       className={styles.inspectSource}
-                      onClick={() => onInspect(a.text)}
+                      onClick={() =>
+                        onInspect(
+                          a.id,
+                          "evidence",
+                          "What does this source detail tell us?",
+                        )
+                      }
                     >
                       Ask about this detail
                     </button>
@@ -144,6 +161,20 @@ export function SourceScenes({
                   <li key={event.id}>
                     <strong>{event.date}</strong>
                     <p>{event.label}</p>
+                    {onInspect && (
+                      <button
+                        className={styles.inspectSource}
+                        onClick={() =>
+                          onInspect(
+                            event.id,
+                            "event",
+                            "Explain this event in the timeline.",
+                          )
+                        }
+                      >
+                        Ask about this event
+                      </button>
+                    )}
                   </li>
                 ))}
             </ol>

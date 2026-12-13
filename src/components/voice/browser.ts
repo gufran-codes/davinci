@@ -5,6 +5,7 @@ import {
   VoiceTransport,
 } from "./transport";
 import type { ConversationPresentation } from "@/lib/teaching/types";
+import { PlaybackLatency } from "@/lib/voice-latency";
 interface Recognition {
   continuous: boolean;
   interimResults: boolean;
@@ -36,6 +37,7 @@ export class BrowserVoiceTransport implements VoiceTransport {
   private meterFrame = 0;
   private cancelled = false;
   private lastRequested: ConversationPresentation | null = null;
+  private latency = new PlaybackLatency();
   constructor(private callbacks: VoiceCallbacks) {}
   async connect() {
     const w = window as unknown as Record<string, unknown>,
@@ -140,6 +142,8 @@ export class BrowserVoiceTransport implements VoiceTransport {
         }, 0) / samples.length,
       );
       this.callbacks.onAudioLevel?.(Math.min(1, rms * 5));
+      if (!this.speaking && rms > 0.025)
+        this.latency.userAudio(performance.now());
       this.meterFrame = requestAnimationFrame(measure);
     };
     this.audioContext = context;
@@ -164,6 +168,7 @@ export class BrowserVoiceTransport implements VoiceTransport {
     this.lastRequested = p;
     this.interrupt();
     this.current = p;
+    this.latency.text(p.turnId, performance.now());
     this.heardChars = 0;
     this.speaking = true;
     const spoken = p.spokenText ?? p.text,
@@ -180,6 +185,12 @@ export class BrowserVoiceTransport implements VoiceTransport {
     if (voice) utterance.voice = voice;
     utterance.onstart = () => {
       if (generation === this.speechGeneration) {
+        const metric = this.latency.audio(
+          performance.now(),
+          Date.now(),
+          "browser_synthesis_start",
+        );
+        if (metric) this.callbacks.onMetric(metric);
         this.callbacks.onStatus("speaking");
         this.callbacks.onBoundary(0);
       }
@@ -239,6 +250,7 @@ export class BrowserVoiceTransport implements VoiceTransport {
     if (typeof window !== "undefined") window.speechSynthesis?.cancel();
   }
   disconnect() {
+    this.latency.cancel();
     this.cancelled = true;
     this.active = false;
     clearTimeout(this.timer);

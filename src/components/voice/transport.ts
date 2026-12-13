@@ -1,4 +1,6 @@
 import type { ConversationPresentation } from "@/lib/teaching/types";
+import type { VoiceLatencyMetric } from "@/lib/voice-latency";
+export type { VoiceLatencyMetric } from "@/lib/voice-latency";
 export type VoiceStatus =
   | "idle"
   | "connecting"
@@ -11,14 +13,6 @@ export interface SpeechReceipt {
   turnId: string;
   spokenText: string;
   interrupted: boolean;
-}
-export interface VoiceLatencyMetric {
-  type: "orchestration" | "stt" | "turn" | "tts";
-  durationMs?: number;
-  ttfbMs?: number;
-  endOfUtteranceDelayMs?: number;
-  transcriptionDelayMs?: number;
-  at: number;
 }
 export interface VoiceCallbacks {
   onTranscript(text: string): void;

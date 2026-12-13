@@ -70,6 +70,28 @@ export function responsePlan(
     dialogue,
     teachingBrief: {
       studentRequest: dialogue?.request ?? s.teaching?.lastUtterance,
+      contribution: s.teaching?.lastTurnTrace
+        ? {
+            checkedAnswer: p?.assessment,
+            reasoning: s.teaching.lastTurnTrace.interpretation.reasoning,
+            understood:
+              s.teaching.lastTurnTrace.interpretation.dialogue?.understood
+                ?.description,
+            doubt:
+              s.teaching.lastTurnTrace.interpretation.dialogue?.gap
+                ?.description,
+          }
+        : undefined,
+      responseOrder:
+        p?.assessment && dialogue?.request
+          ? [
+              "acknowledge_checked_answer",
+              "address_requested_connection",
+              "stop_without_extra_quiz",
+            ]
+          : dialogue?.questionPolicy === "none"
+            ? ["answer_actual_request", "explain_missing_connection", "stop"]
+            : ["respond_to_contribution", "follow_question_policy"],
       understoodPart: dialogue?.understood,
       unresolvedGap: s.teaching?.dialogue?.gaps.find(
         (g) => g.id === dialogue?.gapId,
@@ -85,8 +107,9 @@ export function responsePlan(
         })),
       pendingTaskPolicy:
         "Stay on this task until its answer is checked correct or its authorized solution has been shown and the student asks to continue. Hints, explanation and social conversation cannot replace the task.",
-      boardPolicy:
-        "No board is needed unless it conveys a useful model, checked worked step or principle. Do not copy the question or invent relations.",
+      boardPolicy: dialogue?.boardRequested
+        ? "The student explicitly asked for whiteboard teaching. Explain on the board now: select relevant checked candidates, build transformations in separate spoken steps, and write short reasoning notes. Start with the missing connection, connect each change to its reason, and stop without an extra quiz. Do not copy the prompt, switch to a different example unless requested, invent a diagram, or reveal a locked answer."
+        : "No board is needed unless it conveys a useful model, checked worked step or principle. Do not copy the question or invent relations.",
     },
     requiredQuestion,
     approvedDraft: p?.spokenText ?? p?.text ?? "",
@@ -161,7 +184,11 @@ export function responseQuality(
     if (recent.some((t) => textSimilarity(t.text, text) > 0.84))
       checks.push("repeated_explanation");
   }
-  if (!options.partial && plan.requiredQuestion && !text.includes(plan.requiredQuestion))
+  if (
+    !options.partial &&
+    plan.requiredQuestion &&
+    !text.includes(plan.requiredQuestion)
+  )
     checks.push("active_focus_changed");
   if (
     plan.answeredTask?.correct &&

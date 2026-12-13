@@ -99,6 +99,7 @@ export interface HintEvent {
   studentSucceededAfterHint?: boolean;
 }
 export interface TeachingMemory {
+  visualFocus?: import("./visual-reference").VisualFocus;
   dialogue?: import("../conversation/student-dialogue").DialogueMemory;
   lastTurnTrace?: import("../conversation/grounding").TurnTrace;
   recentTutorTurns?: { turnId: string; questionId: string; text: string }[];
@@ -188,6 +189,15 @@ export interface ConversationPresentation {
   speechStatus?: "streaming" | "complete" | "interrupted";
   cues: CanvasCue[];
   canvasActions?: import("./whiteboard").CanvasAction[];
+  /** Selected speech/action beats; candidate diagrams are never automatically played. */
+  teachingSteps?: import("./teaching-step").TeachingStep[];
+  boardQuestionId?: string;
+  boardBase?: import("./whiteboard").CanvasAction[];
+  boardLesson?: {
+    title: string;
+    scope: "current" | "example";
+    requested: true;
+  };
   intent: ConversationIntent;
   canAnswer: boolean;
   listeningPrompt: string;

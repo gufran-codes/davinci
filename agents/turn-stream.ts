@@ -5,7 +5,9 @@ import { ReadableStream } from "node:stream/web";
 export class VoiceTurnStreams {
   private active?: AbortController;
   private revision = 0;
-  get epoch() { return this.revision; }
+  get epoch() {
+    return this.revision;
+  }
   cancel() {
     this.revision++;
     this.active?.abort();
@@ -18,21 +20,29 @@ export class VoiceTurnStreams {
     this.cancel();
     const controller = new AbortController();
     this.active = controller;
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]);
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(60_000),
+    ]);
     let readerCancelled = false;
     return new ReadableStream<string>({
       start: (output) => {
         void run(signal, (text) => {
           signal.throwIfAborted();
           if (text) output.enqueue(text);
-        }).catch((error) => {
-          if (!controller.signal.aborted) onError(error);
-        }).finally(() => {
-          if (this.active === controller) this.active = undefined;
-          if (!readerCancelled) output.close();
-        });
+        })
+          .catch((error) => {
+            if (!controller.signal.aborted) onError(error);
+          })
+          .finally(() => {
+            if (this.active === controller) this.active = undefined;
+            if (!readerCancelled) output.close();
+          });
       },
-      cancel: () => { readerCancelled = true; controller.abort(); },
+      cancel: () => {
+        readerCancelled = true;
+        controller.abort();
+      },
     });
   }
 }

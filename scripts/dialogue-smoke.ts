@@ -16,7 +16,8 @@ const { register } = await import("../src/server/auth");
 const { createChild, saveSession, learnerFor } =
   await import("../src/server/repository");
 const { startSession } = await import("../src/server/orchestrator");
-const { greeting } = await import("../src/server/conversation");
+const { greeting, deliveredSpeech } =
+  await import("../src/server/conversation");
 const { conversationTurn } = await import("../src/server/understanding");
 const { getQuestion } = await import("../src/lib/curriculum");
 const { chooseDecision } = await import("../src/lib/learning");
@@ -48,6 +49,7 @@ const probes = [
   "Back to that earlier fraction example: what exactly is the whole?",
 ];
 let failures = 0;
+const streaming = process.argv.includes("--stream");
 const limitArg = process.argv.find((arg) => arg.startsWith("--limit="));
 const limit = limitArg ? Number(limitArg.slice(8)) : probes.length;
 assert.ok(
@@ -57,12 +59,36 @@ assert.ok(
 for (const [index, transcript] of probes.slice(0, limit).entries()) {
   const started = Date.now();
   const requestId = randomUUID();
-  s = await conversationTurn(child, s.id, {
-    requestId,
-    version: s.version,
-    transcript,
-    source: "text",
-  });
+  let firstTextMs: number | undefined;
+  s = await conversationTurn(
+    child,
+    s.id,
+    {
+      requestId,
+      version: s.version,
+      transcript,
+      source: streaming ? "voice" : "text",
+    },
+    undefined,
+    undefined,
+    streaming
+      ? {
+          signal: AbortSignal.timeout(55000),
+          async onState() {},
+          async onSpeech(_session, delta) {
+            if (delta && firstTextMs === undefined)
+              firstTextMs = Date.now() - started;
+          },
+        }
+      : undefined,
+  );
+  // Simulated playback for continuity probes; this is not a microphone/audio test.
+  if (streaming)
+    deliveredSpeech(child, s.id, {
+      turnId: s.conversation!.turnId,
+      spokenText: s.conversation!.spokenText!,
+      interrupted: false,
+    });
   const trace = s.teaching!.lastTurnTrace!;
   const quality = trace.quality;
   if (
@@ -81,6 +107,10 @@ for (const [index, transcript] of probes.slice(0, limit).entries()) {
       quality,
       speech: s.conversation!.spokenText,
       milliseconds: Date.now() - started,
+      firstCheckedTextMs: firstTextMs,
+      teachingSteps: s.conversation?.teachingSteps?.length,
+      visualSteps: s.conversation?.teachingSteps?.filter((step) => step.board)
+        .length,
       modelUsage: all<{ metadata: string }>(
         "SELECT metadata FROM session_events WHERE session_id=? AND type='model_usage'",
         s.id,

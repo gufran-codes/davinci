@@ -3,6 +3,11 @@ import type { Question } from "../types";
 import type { ConversationPresentation } from "./types";
 import { atomicModel } from "./atomic-model";
 import {
+  animateSourceActions,
+  balanceExample,
+  fractionTransformation,
+} from "./visual-transformations";
+import {
   canvasActionSchema,
   type CanvasAction,
   visualActionSequence,
@@ -141,6 +146,24 @@ export function sourceFacts(text: string): string[] {
 }
 
 export function workedExampleActions(example: Question): CanvasAction[] {
+  const balance = balanceExample(example);
+  if (balance.length) return balance;
+  if (/equivalent_fractions/.test(example.conceptId)) {
+    const bar = example.visuals.find((v) => v.type === "fraction_bar");
+    if (bar?.type === "fraction_bar") {
+      const target = example.answer.match(/^(\d+)\/(\d+)$/);
+      const factor = target && Number(target[2]) / bar.denominator;
+      const frames = fractionTransformation(
+        bar.numerator,
+        bar.denominator,
+        target && factor && Number(target[1]) === bar.numerator * factor
+          ? factor
+          : 0,
+        "worked-fraction",
+      );
+      if (frames.length) return frames;
+    }
+  }
   const atom = atomicModel(example);
   const models = atom ? [atom] : visualActionSequence(example.visuals, true);
   const calculations = [
@@ -294,5 +317,23 @@ export function buildTeachingScene(p: ConversationPresentation, q: Question) {
     actions = [atom];
     p.cues = [];
   }
-  p.canvasActions = canvasActionSchema.array().parse(actions);
+  p.canvasActions = canvasActionSchema
+    .array()
+    .parse(animateSourceActions(actions));
+  if (
+    p.canvasActions.some(
+      (a) =>
+        a.type === "showFractionPartition" || a.type === "showBalanceEquation",
+    )
+  ) {
+    p.cues = p.cues.map((c) => ({
+      ...c,
+      visuals: c.visuals.filter(
+        (v) =>
+          !["fraction_bar", "comparison", "equation", "passage"].includes(
+            v.type,
+          ),
+      ),
+    }));
+  }
 }

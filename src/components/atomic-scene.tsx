@@ -2,6 +2,7 @@
 import { useState } from "react";
 import type { CanvasAction } from "@/lib/teaching/whiteboard";
 import styles from "./live-whiteboard.module.css";
+import type { InspectVisual } from "@/lib/teaching/visual-reference";
 
 type Particle = "protons" | "neutrons" | "electrons";
 const details: Record<Particle, string> = {
@@ -14,10 +15,21 @@ const details: Record<Particle, string> = {
 };
 export function AtomicScene({
   action,
+  focus,
+  onInspect,
 }: {
   action: Extract<CanvasAction, { type: "showAtomModel" }>;
+  focus?: Extract<CanvasAction, { type: "focusAtomParticle" }>;
+  onInspect?: InspectVisual;
 }) {
-  const [selected, setSelected] = useState<Particle>("protons");
+  const [selection, setSelection] = useState<{
+    particle: Particle;
+    focusId?: string;
+  }>();
+  const selected =
+    selection && selection.focusId === focus?.id
+      ? selection.particle
+      : (focus?.particle ?? "protons");
   const count = action[selected];
   return (
     <figure className={styles.atomScene}>
@@ -61,7 +73,7 @@ export function AtomicScene({
           <button
             key={particle}
             aria-pressed={selected === particle}
-            onClick={() => setSelected(particle)}
+            onClick={() => setSelection({ particle, focusId: focus?.id })}
           >
             <span>{particle}</span>
             <strong>
@@ -94,6 +106,20 @@ export function AtomicScene({
             : `${count} ${selected} supplied by the question.`}
         </small>
       </div>
+      {onInspect && (
+        <button
+          className={styles.inspectSource}
+          onClick={() =>
+            onInspect(
+              action.id,
+              selected,
+              `What role do these ${selected} play?`,
+            )
+          }
+        >
+          Ask about {selected}
+        </button>
+      )}
     </figure>
   );
 }

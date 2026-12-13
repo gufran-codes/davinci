@@ -3,8 +3,9 @@ import type {
   ConversationSpeaker,
 } from "./understanding";
 import type { TeachingState } from "../lib/types";
+import type { DialogueMemory } from "../lib/conversation/student-dialogue";
 
-function dialogueContext(state: TeachingState) {
+function dialogueContext(state: TeachingState, excludeCurrent = false) {
   const academic = state.academicContext ?? {};
   const memory = academic.dialogueMemory as
     | {
@@ -20,6 +21,15 @@ function dialogueContext(state: TeachingState) {
         }[];
       }
     | undefined;
+  const explanations =
+    (academic.dialogueMemory as DialogueMemory | undefined)?.explanations ?? [];
+  const eligible = explanations.filter(
+    (e) =>
+      e.deliveredText && (!excludeCurrent || e.id !== academic.currentTurnId),
+  );
+  const delivered = eligible.slice(-3);
+  const focused = eligible.findLast((e) => e.gapId === memory?.activeGapId);
+  if (focused && !delivered.includes(focused)) delivered[0] = focused;
   return (
     memory && {
       preference: memory.preference,
@@ -31,6 +41,18 @@ function dialogueContext(state: TeachingState) {
         understood: g.understood,
         status: g.status,
         question: { id: g.question.id, prompt: g.question.prompt },
+      })),
+      // Preserve semantic continuity across tangents without sending unheard text
+      // or the full question/answer bank back to the interpreter and teacher.
+      deliveredExplanations: delivered.map((e) => ({
+        gapId: e.gapId,
+        questionId: e.questionId,
+        approach: e.approach,
+        heard: e.deliveredText.slice(0, 1000),
+        interrupted: e.deliveredText !== e.text,
+        outcome: e.outcome,
+        mappings:
+          e.deliveredText === e.text ? e.structure?.mappings : undefined,
       })),
     }
   );
@@ -52,6 +74,7 @@ export function interpreterContext(
       targetSkill: input.state.targetSkill,
       academicContext: {
         dialogueFocus: academic.dialogueFocus,
+        visualFocus: academic.visualFocus,
         choiceLabels: academic.choiceLabels,
         dialogueMemory: dialogueContext(input.state),
       },
@@ -59,6 +82,7 @@ export function interpreterContext(
     history: input.history.slice(-4).map((t) => ({
       student: t.student_transcript,
       tutorDelivered: t.spoken_tutor_text,
+      interrupted: Boolean(t.interrupted),
     })),
   };
 }
@@ -88,9 +112,14 @@ export function speakerContext(
     "hintHistory",
   ])
     delete academic[key];
-  academic.dialogueMemory = dialogueContext(input.state);
   const plan = input.responsePlan && { ...input.responsePlan };
   if (plan) plan.approvedDraft = ""; // The draft is already a top-level field.
+  const academicContext: Record<string, unknown> & {
+    dialogueMemory: ReturnType<typeof dialogueContext>;
+  } = {
+    ...academic,
+    dialogueMemory: dialogueContext(input.state, true),
+  };
   return {
     ...input,
     responsePlan: plan,
@@ -100,11 +129,12 @@ export function speakerContext(
       selectedStrategy: input.state.selectedStrategy,
       interactionRule: input.state.interactionRule,
       independentCheckPending: input.state.independentCheckPending,
-      academicContext: academic,
+      academicContext,
     },
     recentDialogue: input.recentDialogue?.slice(-4).map((t) => ({
       student: t.student_transcript,
       tutorDelivered: t.spoken_tutor_text,
+      interrupted: Boolean(t.interrupted),
     })),
   };
 }

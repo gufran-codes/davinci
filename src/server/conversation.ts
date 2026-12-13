@@ -1,4 +1,10 @@
 import { alignWhiteboard } from "../lib/teaching/whiteboard-playback";
+import { prepareBoardLesson } from "../lib/teaching/board-lesson";
+import { checkedTeachingActions, retainTeachingBoard } from "./teaching-board";
+import type { TeachingStep } from "../lib/teaching/teaching-step";
+import type { CanvasAction } from "../lib/teaching/whiteboard";
+import type { BoardFocus } from "../lib/teaching/visual-reference";
+import { resolveVisualFocus, visualQuestion } from "./visual-focus";
 import {
   sessionIntelligence,
   finishDiagnosticProbe,
@@ -74,6 +80,7 @@ export interface ConversationInput {
   version: number;
   transcript: string;
   source: "voice" | "text" | "canvas";
+  boardFocus?: BoardFocus;
   heard?: { turnId: string; spokenText: string; interrupted: boolean };
 }
 const wordCount = (text: string) =>
@@ -359,6 +366,7 @@ export function replaceTutorSpeech(
     quality?: NonNullable<TurnTrace["quality"]>;
     visualDirection?: VisualDirection | null;
     teachingNote?: string | null;
+    teaching?: { steps: TeachingStep[]; candidates: CanvasAction[] };
     stream?: {
       expectedText: string;
       first: boolean;
@@ -370,25 +378,37 @@ export function replaceTutorSpeech(
   return transaction(() => {
     const s = sessionById(id);
     if (s.childId !== child.id) throw new HttpError(404, "Lesson not found.");
-    if (s.version !== input.version || s.conversation?.turnId !== input.turnId) {
-      if (input.stream) throw new HttpError(409, "Speech turn is no longer active.");
+    if (
+      s.version !== input.version ||
+      s.conversation?.turnId !== input.turnId
+    ) {
+      if (input.stream)
+        throw new HttpError(409, "Speech turn is no longer active.");
       return s;
     }
     if (input.stream) {
       const currentText = s.conversation.spokenText ?? s.conversation.text;
       const delivered = one<{ spoken_tutor_text: string }>(
         "SELECT spoken_tutor_text FROM conversation_turns WHERE id=? AND session_id=? AND child_id=?",
-        input.turnId, id, child.id,
+        input.turnId,
+        id,
+        child.id,
       );
       if (
         currentText !== input.stream.expectedText ||
         (!input.stream.first && !input.spokenText.startsWith(currentText)) ||
-        (delivered?.spoken_tutor_text && !input.spokenText.startsWith(delivered.spoken_tutor_text))
-      ) throw new HttpError(409, "Speech already delivered cannot be rewritten.");
+        (delivered?.spoken_tutor_text &&
+          !input.spokenText.startsWith(delivered.spoken_tutor_text))
+      )
+        throw new HttpError(
+          409,
+          "Speech already delivered cannot be rewritten.",
+        );
       const checks = responseQuality(s, input.spokenText, {
         partial: input.stream.status !== "complete",
       });
-      if (checks.length) throw new HttpError(422, "Speech did not pass the response checks.");
+      if (checks.length)
+        throw new HttpError(422, "Speech did not pass the response checks.");
     }
     const previousWords = wordCount(
       s.conversation.spokenText ?? s.conversation.text,
@@ -417,13 +437,28 @@ export function replaceTutorSpeech(
       p.speechStatus = input.stream.status;
       p.verification = { passed: true, revised: true, checks: [] };
       memory.recentTutorQuestions = [
-        ...memory.recentTutorQuestions, ...questionsIn(input.spokenText),
+        ...memory.recentTutorQuestions,
+        ...questionsIn(input.spokenText),
       ].slice(-12);
     } else {
       s.conversation = undefined;
       verifyTutorTurn(s, p);
     }
-    if (!input.quality?.usedFallback)
+    if (input.teaching) {
+      if (
+        input.teaching.steps.map((step) => step.speech).join(" ") !==
+        p.spokenText
+      )
+        throw new HttpError(422, "Teaching steps must match the spoken text.");
+      p.canvasActions = checkedTeachingActions(
+        { ...s, conversation: prior },
+        input.teaching.steps,
+        input.teaching.candidates,
+      );
+      p.teachingSteps = input.teaching.steps;
+      p.cues = [];
+    }
+    if (!input.teaching && !input.quality?.usedFallback)
       applyTeachingNote(p, s.question, input.teachingNote);
     if (
       input.visualDirection &&
@@ -431,7 +466,10 @@ export function replaceTutorSpeech(
       !input.quality?.usedFallback
     )
       applyVisualDirection(p, input.visualDirection);
-    if (!input.stream || input.stream.status === "complete")
+    if (
+      !input.teaching &&
+      (!input.stream || input.stream.status === "complete")
+    )
       alignWhiteboard(p, input.stream?.draft ?? prior.spokenText ?? prior.text);
     if (input.quality?.usedFallback && p.verification) {
       p.verification.passed = false;
@@ -446,8 +484,6 @@ export function replaceTutorSpeech(
       t.turnId === p.turnId ? { ...t, text: p.spokenText ?? p.text } : t,
     );
     memory.wordShare.tutor += wordCount(p.spokenText ?? p.text) - previousWords;
-    recordDialogueExplanation(s, p, "voice");
-    saveSession(s);
     const row = one<{ data: string }>(
       "SELECT data FROM conversation_turns WHERE id=? AND session_id=? AND child_id=?",
       input.turnId,
@@ -459,6 +495,8 @@ export function replaceTutorSpeech(
       throw new HttpError(404, "Conversation turn not found.");
     }
     const data = JSON.parse(row.data) as Record<string, unknown>;
+    recordDialogueExplanation(s, p, data.source === "voice" ? "voice" : "text");
+    saveSession(s);
     data.presentation = p;
     data.trace = memory.lastTurnTrace;
     run(
@@ -622,35 +660,8 @@ function saveTurn(
   p: ConversationPresentation,
   source: string,
 ) {
-  // Write only wording already approved by the teaching policy. Independent
-  // tasks and lifecycle/social turns never receive an extra explanatory scaffold.
-  if (
-    !p.canvasActions?.length &&
-    !p.cues.some((cue) => cue.visuals.length) &&
-    s.assistance > 0 &&
-    !["COMPLETE", "SESSION_REVIEW"].includes(s.state) &&
-    ["hint", "show", "confused", "easier", "why"].includes(p.intent)
-  ) {
-    const note = (p.spokenText ?? p.text).split(/(?<=[.!])\s+/)[0];
-    if (
-      note &&
-      !note.includes("?") &&
-      note.length <= 500 &&
-      !/^(?:let['’]s|try|look|compare|trace|use|which|what|point|we|you|not quite)\b/i.test(
-        note,
-      )
-    )
-      p.canvasActions = [
-        {
-          type: "writeText",
-          id: "teaching-note",
-          owner: "tutor",
-          atWord: 0,
-          text: note,
-          style: "note",
-        },
-      ];
-  }
+  // A spoken explanation is not automatically a reason to write on the board.
+  retainTeachingBoard(s, p);
   if (!["COMPLETE", "SESSION_REVIEW"].includes(s.state)) {
     const dialogue = s.teaching?.dialogue?.plan;
     buildTeachingScene(
@@ -659,6 +670,42 @@ function saveTurn(
     );
   }
   alignWhiteboard(p);
+  if (
+    s.teaching?.visualFocus &&
+    s.teaching.dialogue?.plan?.mode !== "worked_example" &&
+    p.boardBase?.length
+  ) {
+    p.canvasActions = p.boardBase;
+    p.cues = [];
+  }
+  if (
+    s.conversation?.teachingSteps &&
+    p.boardBase?.length &&
+    ["social", "tangent"].includes(s.teaching?.dialogue?.plan?.mode ?? "")
+  ) {
+    // A brief aside is not a request to erase the explanation already shown.
+    p.canvasActions = p.boardBase;
+    p.cues = [];
+  }
+  const plan = s.teaching?.dialogue?.plan;
+  if (
+    plan?.boardRequested &&
+    !p.paused &&
+    !["COMPLETE", "SESSION_REVIEW"].includes(s.state) &&
+    !["social", "tangent", "clarification"].includes(plan.mode) &&
+    (p.intent !== "reveal" ||
+      s.teaching?.revealedAnswer?.questionId === s.question.id)
+  ) {
+    prepareBoardLesson(p, plan.focusQuestion, {
+      example: plan.example,
+      solutionAllowed:
+        s.teaching?.revealedAnswer?.questionId === plan.focusQuestion.id ||
+        Boolean(
+          p.assessment?.correct &&
+          p.assessment.questionId === plan.focusQuestion.id,
+        ),
+    });
+  }
   s.conversation = p;
   const memory = memoryFor(s);
   recordDialogueExplanation(s, p, source);
@@ -814,10 +861,19 @@ export function converse(
       deliveredSpeech(child, id, input.heard);
       s = sessionById(id);
     }
+    const visualFocus = resolveVisualFocus(
+      s,
+      input.transcript,
+      input.boardFocus,
+    );
     const turn =
-        understood ?? interpretStudentTurn(input.transcript, s, input.source),
+        understood ??
+        (visualFocus
+          ? visualQuestion(input.transcript, visualFocus)
+          : interpretStudentTurn(input.transcript, s, input.source)),
       l = learnerFor(child.id),
       m = memoryFor(s);
+    m.visualFocus = visualFocus;
     if (
       m.guidedPractice &&
       (m.guidedPractice.questionId !== s.question.id ||
