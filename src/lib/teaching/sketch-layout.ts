@@ -1,5 +1,5 @@
 import { glyphWidth, penGlyphs } from "./handwriting";
-import { linearAfterRemoval, type SketchBlock } from "./sketch";
+import { linearAfterRemoval, phraseRange, type SketchBlock } from "./sketch";
 
 /**
  * Deterministic layout for tutor sketches. Turns a checked SketchBlock into
@@ -171,6 +171,95 @@ const arrowHead = (x: number, y: number, angle: number, size = 9) => {
     a2 = angle - Math.PI * 0.82;
   return `M${r(x + size * Math.cos(a1))} ${r(y + size * Math.sin(a1))} L${r(x)} ${r(y)} L${r(x + size * Math.cos(a2))} ${r(y + size * Math.sin(a2))}`;
 };
+
+/** Greedy word wrap at one size. */
+function wrapAt(text: string, width: number, size: number) {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && textWidth(next, size) > width) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+/** The largest size ≤ max at which text wraps into maxLines within width. */
+function wrap(
+  text: string,
+  width: number,
+  max: number,
+  maxLines = 2,
+  min = 12,
+) {
+  for (let size = max; size >= min; size--) {
+    const lines = wrapAt(text, width, size);
+    if (
+      lines.length <= maxLines &&
+      lines.every((l) => textWidth(l, size) <= width)
+    )
+      return { lines, size };
+  }
+  return { lines: wrapAt(text, width, min), size: min };
+}
+const blockHeight = (w: { lines: string[]; size: number }) =>
+  w.lines.length * (w.size + 6);
+/** Write wrapped lines centred on cx from top. Returns their box. */
+function writeCentred(
+  pen: Pen,
+  w: { lines: string[]; size: number },
+  cx: number,
+  top: number,
+  tone: Tone = "ink",
+): Box {
+  let y = top,
+    left = cx,
+    right = cx;
+  for (const line of w.lines) {
+    const lw = Math.min(textWidth(line, w.size), W - 8);
+    const x = Math.max(4, cx - lw / 2);
+    pen.write(line, x, y, w.size, tone);
+    left = Math.min(left, x);
+    right = Math.max(right, x + lw);
+    y += w.size + 6;
+  }
+  return { x: left, y: top, w: right - left, h: y - top };
+}
+const inside = (b: Box, x: number, y: number, margin = 0) =>
+  x >= b.x - margin &&
+  x <= b.x + b.w + margin &&
+  y >= b.y - margin &&
+  y <= b.y + b.h + margin;
+/** An arrow from a to b, shortened so it starts and ends outside both boxes. */
+function connect(
+  pen: Pen,
+  from: Box,
+  to: Box,
+  tone: Tone = "ink",
+  head = true,
+) {
+  const a = { x: from.x + from.w / 2, y: from.y + from.h / 2 };
+  const b = { x: to.x + to.w / 2, y: to.y + to.h / 2 };
+  const at = (t: number) => ({
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+  });
+  let t0 = 0,
+    t1 = 1;
+  while (t0 < 1 && inside(from, at(t0).x, at(t0).y, 6)) t0 += 0.01;
+  while (t1 > t0 && inside(to, at(t1).x, at(t1).y, 8)) t1 -= 0.01;
+  const p = at(t0),
+    q = at(t1);
+  const angle = Math.atan2(q.y - p.y, q.x - p.x);
+  pen.stroke(
+    `M${r(p.x)} ${r(p.y)} L${r(q.x)} ${r(q.y)}${head ? " " + arrowHead(q.x, q.y, angle) : ""}`,
+    tone,
+    260,
+  );
+  return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+}
 
 /** A loose hand-drawn ring around a box, for marks. */
 export function ringPath(b: Box) {
@@ -602,6 +691,430 @@ export function layoutSketch(block: SketchBlock): SketchLayout {
       }
       height = y + 4;
       label = block.text;
+      break;
+    }
+    case "flow": {
+      const n = block.steps.length;
+      if (block.cycle) {
+        const bw = n <= 4 ? 150 : 124;
+        const texts = block.steps.map((st) => wrap(st.text, bw - 16, 17, 3));
+        const bh = Math.max(...texts.map(blockHeight)) + 14;
+        const rx = n <= 4 ? 185 : 200,
+          ry = n <= 4 ? 112 : 136,
+          cx = W / 2,
+          cy = ry + bh / 2 + 12;
+        const angle = (i: number) => -Math.PI / 2 + (2 * Math.PI * i) / n;
+        const boxes = block.steps.map((_, i) => ({
+          x: cx + rx * Math.cos(angle(i)) - bw / 2,
+          y: cy + ry * Math.sin(angle(i)) - bh / 2,
+          w: bw,
+          h: bh,
+        }));
+        boxes.forEach((b, i) => {
+          pen.stroke(rect(b.x, b.y, b.w, b.h), "ink", 260);
+          writeCentred(pen, texts[i], b.x + bw / 2, b.y + 8);
+          items.push(pad(b, 4));
+          // Arrow along the loop to the next step, clear of both boxes.
+          const next = boxes[(i + 1) % n];
+          const pts: { x: number; y: number }[] = [];
+          for (let k = 0; k <= 80; k++) {
+            const t = angle(i) + ((2 * Math.PI) / n) * (k / 80);
+            const pt = { x: cx + rx * Math.cos(t), y: cy + ry * Math.sin(t) };
+            if (!inside(b, pt.x, pt.y, 8) && !inside(next, pt.x, pt.y, 10))
+              pts.push(pt);
+          }
+          if (pts.length >= 2) {
+            const end = pts[pts.length - 1],
+              before = pts[pts.length - 2];
+            pen.stroke(
+              `M${pts.map((pt) => `${r(pt.x)} ${r(pt.y)}`).join(" L")} ${arrowHead(end.x, end.y, Math.atan2(end.y - before.y, end.x - before.x))}`,
+              "ink",
+              300,
+            );
+            const arrow = block.steps[i].arrow;
+            if (arrow) {
+              // Beside the middle of this arrow, on the inside of the loop.
+              const m = pts[Math.floor(pts.length / 2)];
+              const dx = cx - m.x,
+                dy = cy - m.y,
+                len = Math.hypot(dx, dy) || 1;
+              const lw = wrap(arrow, n <= 4 ? 110 : 92, 15, 2, 11);
+              const lx = m.x + (dx / len) * (n <= 4 ? 44 : 50),
+                ly = m.y + (dy / len) * (n <= 4 ? 30 : 36);
+              writeCentred(pen, lw, lx, ly - blockHeight(lw) / 2, "accent");
+            }
+          }
+          pen.pause(120);
+        });
+        height = cy + ry + bh / 2 + 14;
+        label = `Cycle: ${block.steps.map((st) => st.text + (st.arrow ? ` (${st.arrow})` : "")).join(" → ")} → back to ${block.steps[0].text}`;
+      } else if (n <= 3) {
+        const bw = n === 2 ? 200 : 140;
+        const gap = (W - 40 - n * bw) / (n - 1);
+        const texts = block.steps.map((st) => wrap(st.text, bw - 16, 19, 3));
+        const bh = Math.max(...texts.map(blockHeight)) + 14;
+        const top = 34;
+        const boxes = block.steps.map((_, i) => ({
+          x: 20 + i * (bw + gap),
+          y: top,
+          w: bw,
+          h: bh,
+        }));
+        boxes.forEach((b, i) => {
+          pen.stroke(rect(b.x, b.y, b.w, b.h), "ink", 260);
+          writeCentred(pen, texts[i], b.x + bw / 2, b.y + 8);
+          items.push(pad(b, 4));
+          if (i < n - 1) {
+            pen.pause(100);
+            connect(pen, b, boxes[i + 1]);
+            const arrow = block.steps[i].arrow;
+            if (arrow) {
+              const lw = wrap(arrow, gap + 34, 15, 2, 10);
+              writeCentred(
+                pen,
+                lw,
+                b.x + bw + gap / 2,
+                top - 4 - blockHeight(lw) + (lw.lines.length > 1 ? 0 : 6),
+                "accent",
+              );
+            }
+          }
+          pen.pause(120);
+        });
+        height = top + bh + 16;
+        label = `Sequence: ${block.steps.map((st) => st.text + (st.arrow ? ` (${st.arrow})` : "")).join(" → ")}`;
+      } else {
+        const bw = 300,
+          x = (W - bw) / 2;
+        let y = 10;
+        let prev: Box | undefined;
+        block.steps.forEach((st, i) => {
+          const t = wrap(st.text, bw - 20, 20, 2);
+          const b = { x, y, w: bw, h: blockHeight(t) + 12 };
+          if (prev) {
+            connect(pen, prev, b);
+            const arrow = block.steps[i - 1].arrow;
+            if (arrow) {
+              const lw = wrap(arrow, 150, 15, 2, 11);
+              pen.write(
+                lw.lines.join(" "),
+                W / 2 + 14,
+                prev.y + prev.h + 8,
+                Math.min(lw.size, fit(lw.lines.join(" "), 150, 15, 10)),
+                "accent",
+              );
+            }
+          }
+          pen.stroke(rect(b.x, b.y, b.w, b.h), "ink", 260);
+          writeCentred(pen, t, W / 2, b.y + 6);
+          items.push(pad(b, 4));
+          prev = b;
+          y += b.h + 38;
+          pen.pause(120);
+        });
+        height = y - 38 + 14;
+        label = `Steps: ${block.steps.map((st) => st.text + (st.arrow ? ` (${st.arrow})` : "")).join(" → ")}`;
+      }
+      break;
+    }
+    case "timeline": {
+      const n = block.events.length,
+        line = 64,
+        col = (W - 60) / n;
+      pen.stroke(
+        `M24 ${line} L${W - 22} ${line} ${arrowHead(W - 22, line, 0)}`,
+        "ink",
+        420,
+      );
+      let bottom = line;
+      block.events.forEach((e, i) => {
+        const x = 30 + col * (i + 0.5);
+        pen.stroke(`M${r(x)} ${line - 9} L${r(x)} ${line + 9}`, "ink", 120);
+        const when = wrap(e.when, col - 8, 22, 1, 12);
+        const top = writeCentred(
+          pen,
+          when,
+          x,
+          line - 14 - blockHeight(when),
+          "accent",
+        );
+        const text = wrap(e.text, col - 10, 17, 3, 11);
+        const body = writeCentred(pen, text, x, line + 16);
+        bottom = Math.max(bottom, body.y + body.h);
+        items.push(
+          pad(
+            {
+              x: Math.min(top.x, body.x),
+              y: top.y,
+              w: Math.max(top.w, body.w),
+              h: body.y + body.h - top.y,
+            },
+            4,
+          ),
+        );
+        pen.pause(160);
+      });
+      height = bottom + 12;
+      label = `Timeline: ${block.events.map((e) => `${e.when}, ${e.text}`).join("; ")}`;
+      break;
+    }
+    case "wordParts": {
+      const word = fit(block.word, W - 80, 40);
+      writeCentred(pen, { lines: [block.word], size: word }, W / 2, 10);
+      pen.pause(200);
+      const top = 24 + word;
+      let size = 30;
+      const widths = () =>
+        block.parts.map((pt) => textWidth(pt.text, size) + 28);
+      const plus = () => textWidth("+", size) + 20;
+      const total = () =>
+        widths().reduce((a, b) => a + b, 0) + plus() * (block.parts.length - 1);
+      while (total() > W - 40 && size > 14) size--;
+      let x = (W - total()) / 2;
+      let bottom = top + size + 18;
+      block.parts.forEach((pt, i) => {
+        const w = widths()[i];
+        const b = { x, y: top, w, h: size + 18 };
+        pen.stroke(rect(b.x, b.y, b.w, b.h), "ink", 240);
+        pen.write(pt.text, x + 14, top + 8, size);
+        items.push(pad(b, 4));
+        if (pt.meaning) {
+          const m = wrap(pt.meaning, Math.max(w, 120), 17, 2, 11);
+          const mb = writeCentred(pen, m, x + w / 2, top + size + 28, "accent");
+          bottom = Math.max(bottom, mb.y + mb.h);
+        }
+        x += w;
+        if (i < block.parts.length - 1) {
+          pen.write("+", x + 10, top + 8, size, "muted");
+          x += plus();
+        }
+        pen.pause(160);
+      });
+      height = bottom + 12;
+      label = `${block.word} = ${block.parts.map((pt) => pt.text + (pt.meaning ? ` (${pt.meaning})` : "")).join(" + ")}`;
+      break;
+    }
+    case "sentence": {
+      const tokens = block.text.split(/\s+/).filter(Boolean);
+      const size = Math.max(
+        18,
+        Math.min(28, fit(block.text, (W - 40) * 3, 28)),
+      );
+      // Lay words into lines, remembering each token's position.
+      const at: { line: number; x: number; w: number }[] = [];
+      const lines: string[][] = [[]];
+      let cx = 20;
+      for (const tok of tokens) {
+        const w = textWidth(tok, size);
+        if (cx > 20 && cx + w > W - 20) {
+          lines.push([]);
+          cx = 20;
+        }
+        at.push({ line: lines.length - 1, x: cx, w });
+        lines[lines.length - 1].push(tok);
+        cx += w + textWidth(" ", size);
+      }
+      const ranges = block.highlights.map((h) =>
+        phraseRange(block.text, h.words),
+      );
+      // Each line leaves room below for its underline labels.
+      const labelRows = lines.map(() => 0);
+      const placed: { line: number; row: number; x0: number; x1: number }[] =
+        [];
+      const labelPos = ranges.map((range, i) => {
+        const h = block.highlights[i];
+        if (!range || !h.label) return null;
+        const first = at[range[0]];
+        const lastOnLine = range[1] - 1;
+        let end = range[0];
+        while (end + 1 <= lastOnLine && at[end + 1].line === first.line) end++;
+        const mid = (first.x + at[end].x + at[end].w) / 2;
+        const ls = fit(h.label, 160, 15, 11);
+        const lw = textWidth(h.label, ls);
+        const x0 = Math.max(4, Math.min(W - 4 - lw, mid - lw / 2));
+        let row = 0;
+        while (
+          placed.some(
+            (p) =>
+              p.line === first.line &&
+              p.row === row &&
+              x0 < p.x1 + 8 &&
+              p.x0 < x0 + lw + 8,
+          )
+        )
+          row++;
+        placed.push({ line: first.line, row, x0, x1: x0 + lw });
+        labelRows[first.line] = Math.max(labelRows[first.line], row + 1);
+        return { line: first.line, row, x: x0, size: ls };
+      });
+      const lineTop: number[] = [];
+      let y = 12;
+      lines.forEach((_, i) => {
+        lineTop.push(y);
+        y += size + 14 + labelRows[i] * 20 + 8;
+      });
+      lines.forEach((words, i) =>
+        pen.write(words.join(" "), 20, lineTop[i], size),
+      );
+      pen.pause(240);
+      ranges.forEach((range, i) => {
+        if (!range) return;
+        const segments = new Map<number, { x0: number; x1: number }>();
+        for (let t = range[0]; t < range[1]; t++) {
+          const p = at[t];
+          const seg = segments.get(p.line) ?? { x0: p.x, x1: p.x + p.w };
+          seg.x0 = Math.min(seg.x0, p.x);
+          seg.x1 = Math.max(seg.x1, p.x + p.w);
+          segments.set(p.line, seg);
+        }
+        let box: Box | undefined;
+        for (const [line, seg] of segments) {
+          const uy = lineTop[line] + size + 4;
+          pen.stroke(
+            `M${r(seg.x0)} ${r(uy)} Q${r((seg.x0 + seg.x1) / 2)} ${r(uy + 3)} ${r(seg.x1)} ${r(uy - 1)}`,
+            "mark",
+            240,
+          );
+          box ??= {
+            x: seg.x0,
+            y: lineTop[line],
+            w: seg.x1 - seg.x0,
+            h: size + 6,
+          };
+        }
+        const lp = labelPos[i];
+        if (lp)
+          pen.write(
+            block.highlights[i].label!,
+            lp.x,
+            lineTop[lp.line] + size + 10 + lp.row * 20,
+            lp.size,
+            "accent",
+          );
+        items.push(pad(box!, 4));
+        pen.pause(160);
+      });
+      height = y + 2;
+      label = `Sentence: ${block.text}. Underlined: ${block.highlights.map((h) => h.words + (h.label ? ` (${h.label})` : "")).join("; ")}`;
+      break;
+    }
+    case "compare": {
+      const radius = 138,
+        cy = 44 + radius,
+        lx = 222,
+        rxc = 378;
+      const circle = (cx: number) =>
+        `M${cx - radius} ${cy} A${radius} ${radius} 0 1 0 ${cx + radius} ${cy} A${radius} ${radius} 0 1 0 ${cx - radius} ${cy}`;
+      pen.stroke(circle(lx), "ink", 420);
+      pen.stroke(circle(rxc), "ink", 420);
+      writeCentred(pen, wrap(block.left, 200, 21, 1), 170, 8, "muted");
+      writeCentred(pen, wrap(block.right, 200, 21, 1), 430, 8, "muted");
+      const column = (texts: string[], cx: number, width: number) => {
+        const rowH = 28;
+        let y = cy - (texts.length * rowH) / 2 + 4;
+        for (const t of texts) {
+          const w = wrap(t, width, 17, 1, 11);
+          items.push(pad(writeCentred(pen, w, cx, y), 4));
+          y += rowH;
+          pen.pause(100);
+        }
+      };
+      column(block.leftOnly, 150, 128);
+      column(block.both, 300, 96);
+      column(block.rightOnly, 450, 128);
+      height = cy + radius + 12;
+      label = `Comparing ${block.left} and ${block.right}. Only ${block.left}: ${block.leftOnly.join(", ") || "none"}. Both: ${block.both.join(", ") || "none"}. Only ${block.right}: ${block.rightOnly.join(", ") || "none"}.`;
+      break;
+    }
+    case "web": {
+      const n = block.branches.length;
+      const bw = n <= 4 ? 150 : 128;
+      const texts = block.branches.map((b) => wrap(b, bw - 16, 17, 3));
+      const bh = Math.max(...texts.map(blockHeight)) + 14;
+      const rx = 205,
+        ry = n <= 2 ? 0 : 118,
+        cx = W / 2;
+      const centre = wrap(block.center, 160, 21, 2);
+      const ch = blockHeight(centre) + 18;
+      const cy = Math.max(ry + bh / 2 + 12, ch / 2 + 12);
+      const cbox = { x: cx - 96, y: cy - ch / 2, w: 192, h: ch };
+      pen.stroke(
+        `M${cx - 96} ${cy} A96 ${r(ch / 2 + 4)} 0 1 0 ${cx + 96} ${cy} A96 ${r(ch / 2 + 4)} 0 1 0 ${cx - 96} ${cy}`,
+        "ink",
+        360,
+      );
+      writeCentred(pen, centre, cx, cy - blockHeight(centre) / 2);
+      pen.pause(200);
+      const start = n === 2 ? Math.PI : -Math.PI / 2;
+      let bottom = cy + ch / 2;
+      block.branches.forEach((_, i) => {
+        const a = start + (2 * Math.PI * i) / n;
+        const b = {
+          x: cx + rx * Math.cos(a) - bw / 2,
+          y: cy + (n === 2 ? 0 : ry) * Math.sin(a) - bh / 2,
+          w: bw,
+          h: bh,
+        };
+        connect(pen, cbox, b, "muted", false);
+        pen.stroke(rect(b.x, b.y, b.w, b.h), "ink", 240);
+        writeCentred(pen, texts[i], b.x + bw / 2, b.y + 8);
+        items.push(pad(b, 4));
+        bottom = Math.max(bottom, b.y + b.h);
+        pen.pause(120);
+      });
+      height = bottom + 14;
+      label = `${block.center}: ${block.branches.join("; ")}`;
+      break;
+    }
+    case "compass": {
+      const cx = W / 2,
+        cy = 140,
+        arm = 92;
+      if (block.intermediate) {
+        const d = arm * 0.62 * Math.SQRT1_2;
+        pen.stroke(
+          `M${r(cx - d)} ${r(cy - d)} L${r(cx + d)} ${r(cy + d)} M${r(cx + d)} ${r(cy - d)} L${r(cx - d)} ${r(cy + d)}`,
+          "muted",
+          280,
+        );
+      }
+      pen.stroke(
+        `M${cx} ${cy + arm} L${cx} ${cy - arm} ${arrowHead(cx, cy - arm, -Math.PI / 2, 14)} M${cx - arm} ${cy} L${cx + arm} ${cy}`,
+        "ink",
+        420,
+      );
+      const letter = (
+        t: string,
+        x: number,
+        y: number,
+        size: number,
+        tone: Tone,
+      ) =>
+        items.push(
+          pad(
+            pen.write(
+              t,
+              x - textWidth(t, size) / 2,
+              y - size / 2 - 2,
+              size,
+              tone,
+            ),
+            5,
+          ),
+        );
+      letter("N", cx, cy - arm - 24, 30, "accent");
+      letter("E", cx + arm + 22, cy, 28, "ink");
+      letter("S", cx, cy + arm + 24, 28, "ink");
+      letter("W", cx - arm - 24, cy, 28, "ink");
+      if (block.intermediate) {
+        const d = arm * 0.62 * Math.SQRT1_2 + 22;
+        letter("NE", cx + d, cy - d, 18, "muted");
+        letter("SE", cx + d, cy + d, 18, "muted");
+        letter("SW", cx - d, cy + d, 18, "muted");
+        letter("NW", cx - d, cy - d, 18, "muted");
+      }
+      height = cy + arm + 50;
+      label = `Compass rose: north at the top, east right, south bottom, west left${block.intermediate ? ", with northeast, southeast, southwest and northwest between them" : ""}`;
       break;
     }
     case "mark":

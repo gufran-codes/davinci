@@ -48,7 +48,10 @@ const actions: CanvasAction[] = [
   },
 ];
 
-async function lessonWithSketches(page: Page) {
+async function lessonWithSketches(
+  page: Page,
+  turn: { speech: string; actions: CanvasAction[] } = { speech, actions },
+) {
   await page.route("**/api/sessions/*/voice", (route) =>
     route.fulfill({ status: 503, json: { error: "Voice disabled for test" } }),
   );
@@ -76,12 +79,12 @@ async function lessonWithSketches(page: Page) {
           conversation: {
             ...session.conversation,
             turnId: "sketch-turn",
-            text: speech,
-            spokenText: speech,
+            text: turn.speech,
+            spokenText: turn.speech,
             cues: [],
             paused: false,
             canAnswer: true,
-            canvasActions: actions,
+            canvasActions: turn.actions,
           },
         },
       },
@@ -146,4 +149,83 @@ test("tutor sketches fit a phone screen and render fully with reduced motion", a
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBeTruthy();
+});
+
+// Science, English and Social Studies drawings use the same checked pipeline.
+const subjectSpeech =
+  "Water goes round and round in a loop. Frogs and lizards share some features but not others.";
+const subjectActions: CanvasAction[] = [
+  {
+    type: "drawSketch",
+    id: "subject-turn:sketch:cycle",
+    owner: "tutor",
+    atWord: 1,
+    block: {
+      kind: "flow",
+      id: "cycle",
+      cycle: true,
+      steps: [
+        { text: "Water in a lake", arrow: "heat" },
+        { text: "Vapor in the air", arrow: "cools" },
+        { text: "Clouds form", arrow: "falls" },
+        { text: "Rain and snow", arrow: "collects" },
+      ],
+    },
+  },
+  {
+    type: "drawSketch",
+    id: "subject-turn:sketch:venn",
+    owner: "tutor",
+    atWord: words("Water goes round and round in a loop.") + 1,
+    block: {
+      kind: "compare",
+      id: "venn",
+      left: "Frogs",
+      right: "Lizards",
+      leftOnly: ["Moist skin"],
+      both: ["Backbone"],
+      rightOnly: ["Dry scales"],
+    },
+  },
+  {
+    type: "markSketch",
+    id: "subject-turn:sketch:ring",
+    owner: "tutor",
+    atWord: words(subjectSpeech) - 1,
+    targetId: "subject-turn:sketch:venn",
+    item: 1,
+  },
+];
+
+test("non-maths diagrams draw, step, ring an item and fit a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const canvas = await lessonWithSketches(page, {
+    speech: subjectSpeech,
+    actions: subjectActions,
+  });
+  const cycle = canvas.getByRole("img", { name: /^Cycle: Water in a lake/ });
+  const venn = canvas.getByRole("img", {
+    name: /^Comparing Frogs and Lizards/,
+  });
+  await expect(cycle).toBeVisible();
+  await expect(cycle).toHaveAccessibleName(/back to Water in a lake/);
+  await canvas.getByRole("button", { name: "Pause visuals" }).click();
+  await canvas.getByRole("button", { name: "Replay visuals" }).click();
+  await canvas.getByRole("button", { name: "Pause visuals" }).click();
+  await expect(cycle).toHaveCount(0);
+  await canvas.getByRole("button", { name: "Next visual step" }).click();
+  await expect(cycle).toBeVisible();
+  await expect(venn).toHaveCount(0);
+  await canvas.getByRole("button", { name: "Next visual step" }).click();
+  await expect(venn).toBeVisible();
+  await canvas.getByRole("button", { name: "Next visual step" }).click();
+  await expect(venn.locator("path[class*='ring']")).toHaveCount(1);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBeTruthy();
+  await canvas.screenshot({ path: "/tmp/davinci-subject-sketches.png" });
 });

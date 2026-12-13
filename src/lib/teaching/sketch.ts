@@ -15,6 +15,7 @@ const blockId = z
   .regex(/^[a-z][a-z0-9-]{0,23}$/)
   .describe("Short id, e.g. 'balance' or 'eq1'. Unique on the board.");
 const label = z.string().trim().min(1).max(40);
+const short = (max: number) => z.string().trim().min(1).max(max);
 const math = z
   .string()
   .trim()
@@ -106,6 +107,75 @@ export const sketchBlockSchema = z.discriminatedUnion("kind", [
     text: z.string().trim().min(1).max(90),
   }),
   z.object({
+    kind: z.literal("flow"),
+    id: blockId,
+    steps: z
+      .array(
+        z.object({
+          text: label,
+          arrow: short(20)
+            .nullable()
+            .describe("Label on the arrow to the next step, e.g. 'eaten by'"),
+        }),
+      )
+      .min(2)
+      .max(6),
+    cycle: z
+      .boolean()
+      .describe("true when the last step leads back to the first"),
+  }),
+  z.object({
+    kind: z.literal("timeline"),
+    id: blockId,
+    events: z
+      .array(z.object({ when: short(16), text: label }))
+      .min(2)
+      .max(6),
+  }),
+  z.object({
+    kind: z.literal("wordParts"),
+    id: blockId,
+    word: short(24),
+    parts: z
+      .array(z.object({ text: short(12), meaning: short(24).nullable() }))
+      .min(2)
+      .max(4),
+  }),
+  z.object({
+    kind: z.literal("sentence"),
+    id: blockId,
+    text: short(140),
+    highlights: z
+      .array(
+        z.object({
+          words: label.describe("Exact words copied from text"),
+          label: short(20).nullable(),
+        }),
+      )
+      .min(1)
+      .max(4),
+  }),
+  z.object({
+    kind: z.literal("compare"),
+    id: blockId,
+    left: short(24),
+    right: short(24),
+    leftOnly: z.array(short(24)).max(4),
+    both: z.array(short(24)).max(4),
+    rightOnly: z.array(short(24)).max(4),
+  }),
+  z.object({
+    kind: z.literal("web"),
+    id: blockId,
+    center: label,
+    branches: z.array(label).min(2).max(6),
+  }),
+  z.object({
+    kind: z.literal("compass"),
+    id: blockId,
+    intermediate: z.boolean().describe("also show NE, SE, SW and NW"),
+  }),
+  z.object({
     kind: z.literal("mark"),
     id: blockId,
     target: blockId.describe("id of a block already drawn"),
@@ -114,7 +184,9 @@ export const sketchBlockSchema = z.discriminatedUnion("kind", [
       .int()
       .min(0)
       .max(9)
-      .describe("0-based line, bar, row, point or jump to circle"),
+      .describe(
+        "0-based line, bar, row, point, jump, step, event, part, highlight, item, branch or direction to circle",
+      ),
   }),
 ]);
 export type SketchBlock = z.infer<typeof sketchBlockSchema>;
@@ -123,8 +195,9 @@ export const sketchInstructions = `SKETCHING ON THE WHITEBOARD
 Like a teacher at a whiteboard, you may draw while you talk when boardContext.canDraw is true. Put drawings in board.sketch (default []). Code lays them out and animates them as the step is spoken; you only describe content. Draw when a picture makes a relationship visible: a minimal counterexample (3 = 3, then subtract from one side only), a balance with the same amount removed from both sides, a separate worked example line by line, a pattern table (3 × 2, 3 × 1, 3 × 0, 3 × −1…), fraction bars of equal width, jumps on a number line, equal groups, a labelled right triangle or rectangle. Do not draw for greetings, praise, tangents or one-line answers.
 Build progressively: one new block per step, introduced by the sentence that explains it ("Here is a balance with x plus 5 on the left and 9 on the right."). Later steps add the change, or use mark to circle a line, bar, row, point or jump you are talking about. Never announce a drawing you do not include. Reuse an id only through mark.
 Block kinds: equations {title, lines:[{math, note}]}, each math line is one relation and note is a short reason ("− 5 from both sides"); balance {left, right, removeBoth}; fractionBars {bars:[{numerator, denominator, label}], equal}; numberLine {min, max, step, points, jumps:[{from, to, label like "+3"}]}; groups {groups, each, label}; table {headers, rows}; rightTriangle {a, b, c side labels, "?" for unknown}; rectangle {width, height, inside}; note {text: a short principle, no question}; mark {target, item}.
+Beyond maths: flow {steps:[{text, arrow}], cycle} for a process, sequence, food chain or cause and effect (arrow labels the link, e.g. "eaten by", "so"; cycle true loops the last step to the first, as in the water cycle or a life cycle); timeline {events:[{when, text}]} in time order, earliest first; wordParts {word, parts:[{text, meaning}]} to split a word into prefix, root and suffix; sentence {text, highlights:[{words, label}]} to underline exact words of a sentence (a context clue, evidence, the subject or verb); compare {left, right, leftOnly, both, rightOnly} as a Venn diagram; web {center, branches} for a main idea and its details or the parts of a topic; compass {intermediate} for map directions. Keep every text short: a few words, not a sentence, except sentence.text. mark circles a step, event, part, highlight, compare item (leftOnly, then both, then rightOnly), branch or direction (N, E, S, W, then NE, SE, SW, NW).
 Maths format: digits, a single letter for an unknown, + − × ÷ / ( ) ² and one of = ≠ < >. Use × for multiplication, never the letter x. Every relation must be TRUE; every line of a derivation must keep the same solution. Fractions in a bar must be proper. Code verifies this and rejects false or unsupported drawings.
-Do not draw the pending task's solution unless answerRevealed; teach with a separate example using different numbers instead. Numbers you introduce in a checked sketch may be spoken; do not speak other new numbers.`;
+Do not draw the pending task's solution unless answerRevealed; teach with a separate example using different numbers instead. For a word answer, do not write it beside the question's own terms, circle it, or show it without the other choices; teach the idea with a different example (another prefix, another food chain, another sentence's clue). Numbers you introduce in a checked sketch may be spoken; do not speak other new numbers.`;
 
 const RELATION = /(≠|≤|≥|<|>|=)/;
 const VARIABLE = /(?<![a-z])[a-wyz](?![a-z])|(?<![a-z×])x(?![a-z])/gi;
@@ -316,24 +389,140 @@ function sketchText(block: SketchBlock): string {
       return block.text;
     case "mark":
       return "";
+    default:
+      return wordUnits(block).join(" ; ");
   }
 }
 
+const compassPoints = ["north", "east", "south", "west"];
+const intermediatePoints = ["northeast", "southeast", "southwest", "northwest"];
+
+/** The separate statements of a word diagram, in mark order first. A mark's
+ * item n is unit n. Titles (a word, a centre idea, sides) follow. */
+export function wordUnits(block: SketchBlock): string[] {
+  switch (block.kind) {
+    case "flow":
+      return block.steps.map((s) => [s.text, s.arrow ?? ""].join(" ").trim());
+    case "timeline":
+      return block.events.map((e) => `${e.when} ${e.text}`);
+    case "wordParts":
+      return [
+        ...block.parts.map((p) => `${p.text} ${p.meaning ?? ""}`.trim()),
+        block.word,
+      ];
+    case "sentence":
+      return [
+        ...block.highlights.map((h) => `${h.words} ${h.label ?? ""}`.trim()),
+        block.text,
+      ];
+    case "compare":
+      return [
+        ...block.leftOnly,
+        ...block.both,
+        ...block.rightOnly,
+        block.left,
+        block.right,
+      ];
+    case "web":
+      return [...block.branches, block.center];
+    case "compass":
+      return block.intermediate
+        ? [...compassPoints, ...intermediatePoints]
+        : compassPoints;
+    case "table":
+      return [...block.rows.map((row) => row.join(" ")), ...block.headers];
+    case "equations":
+      return block.lines.map((l) => `${l.math} ${l.note ?? ""}`.trim());
+    default:
+      return [sketchText(block)];
+  }
+}
+
+const normalWords = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[’']/g, "'")
+    .replace(/[^a-z0-9'\s-]+/g, " ")
+    .split(/[\s-]+/)
+    .filter(Boolean);
+const containsPhrase = (text: string, phrase: string) => {
+  const words = normalWords(text),
+    target = normalWords(phrase);
+  if (!target.length) return false;
+  for (let i = 0; i + target.length <= words.length; i++)
+    if (target.every((w, j) => words[i + j] === w)) return true;
+  return false;
+};
+const questionWords = new Set(
+  "which what does most likely mean means word words sentence about before after kind type would could should there their these those from with that this have been into your they them then than when where while each many much some more less best both other called answer true false choose pick following below above".split(
+    " ",
+  ),
+);
+const stem = (w: string) => w.replace(/(ing|ed|es|s)$/, "").slice(0, 6);
+
+/** A diagram may teach around a word answer, but may not single it out:
+ * pairing it with the question's own terms, circling it, or naming it
+ * while leaving out every other choice. */
+function pointsAtWordAnswer(
+  blocks: SketchBlock[],
+  ctx: SketchContext,
+  drawn: Map<string, SketchBlock>,
+) {
+  const answer = ctx.question.answer.trim();
+  if (
+    answer.length < 2 ||
+    /^(yes|no|true|false)$/i.test(answer) ||
+    !normalWords(answer).length
+  )
+    return false;
+  const answerStems = new Set(normalWords(answer).map(stem));
+  const promptTerms = new Set(
+    normalWords(ctx.question.prompt)
+      .filter((w) => w.length >= 4 && !questionWords.has(w))
+      .map(stem)
+      .filter((w) => !answerStems.has(w)),
+  );
+  const units = blocks.flatMap((b) =>
+    b.kind === "mark" ? [] : wordUnits(b).slice(0, markableCount(b) || 1),
+  );
+  const named = units.filter((u) => containsPhrase(u, answer));
+  if (
+    named.some((u) =>
+      normalWords(u)
+        .map(stem)
+        .some((w) => promptTerms.has(w)),
+    )
+  )
+    return true;
+  for (const b of blocks) {
+    if (b.kind !== "mark") continue;
+    const target = drawn.get(b.target);
+    const unit = target ? wordUnits(target)[b.item] : undefined;
+    if (unit && containsPhrase(unit, answer)) return true;
+  }
+  const others = (ctx.question.choices ?? []).filter(
+    (c) => c.trim().toLowerCase() !== answer.toLowerCase(),
+  );
+  const all = blocks.flatMap((b) => (b.kind === "mark" ? [] : wordUnits(b)));
+  return (
+    others.length > 0 &&
+    all.some((u) => containsPhrase(u, answer)) &&
+    !others.some((c) => all.some((u) => containsPhrase(u, c)))
+  );
+}
+
 /** A sketch must not work the pending task through to its answer. */
-function solvesPendingTask(blocks: SketchBlock[], ctx: SketchContext) {
+function solvesPendingTask(
+  blocks: SketchBlock[],
+  ctx: SketchContext,
+  drawn: Map<string, SketchBlock> = new Map(),
+) {
   if (ctx.answerRevealed) return false;
   const answer = ctx.question.answer.trim();
   if (!answer) return false;
   const text = blocks.map(sketchText).join(" ; ");
   const answerValue = value(answer);
-  if (answerValue === null)
-    return (
-      answer.length >= 3 &&
-      new RegExp(
-        `(^|[^a-z])${answer.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z])`,
-        "i",
-      ).test(text)
-    );
+  if (answerValue === null) return pointsAtWordAnswer(blocks, ctx, drawn);
   const taskNumbers = new Set(
     ctx.question.prompt.match(/\d+(?:\.\d+)?/g) ?? [],
   );
@@ -521,6 +710,84 @@ export function checkSketchBlock(
         errors.push("note: write a statement, not a question");
       relation(block.text);
       break;
+    case "flow": {
+      const last = block.steps[block.steps.length - 1];
+      if (!block.cycle && last.arrow)
+        errors.push("flow: the last step has no arrow unless cycle is true");
+      if (block.cycle && block.steps.length < 3)
+        errors.push("flow: a cycle needs at least 3 steps");
+      if (duplicates(block.steps.map((s) => s.text)))
+        errors.push("flow: each step must be different");
+      for (const s of block.steps) relation(`${s.text} ${s.arrow ?? ""}`);
+      break;
+    }
+    case "timeline": {
+      const years = block.events.map((e) =>
+        /^\s*(\d{1,4})\s*(ce|ad|a\.d\.)?\s*$/i.test(e.when)
+          ? Number(e.when.match(/\d+/)![0])
+          : null,
+      );
+      if (
+        years.every((y) => y !== null) &&
+        years.some((y, i) => i > 0 && y! <= years[i - 1]!)
+      )
+        errors.push("timeline: put events in time order, earliest first");
+      if (duplicates(block.events.map((e) => e.text)))
+        errors.push("timeline: each event must be different");
+      for (const e of block.events) relation(e.text);
+      break;
+    }
+    case "wordParts": {
+      const word = block.word.toLowerCase().replace(/[^a-z]/g, "");
+      let at = 0;
+      for (const part of block.parts) {
+        const p = part.text.toLowerCase().replace(/[^a-z]/g, "");
+        // Allow the usual spelling changes at a join: happy + ness → happiness.
+        const found = [p, p.length >= 4 ? p.slice(0, -1) : ""]
+          .filter(Boolean)
+          .map((x) => word.indexOf(x, at))
+          .find((i) => i >= 0);
+        if (!p || found === undefined) {
+          errors.push(
+            `wordParts: "${part.text}" is not the next part of "${block.word}"`,
+          );
+          break;
+        }
+        at = found + Math.max(1, p.length - 1);
+      }
+      break;
+    }
+    case "sentence": {
+      const ranges: [number, number][] = [];
+      for (const h of block.highlights) {
+        const range = phraseRange(block.text, h.words);
+        if (!range)
+          errors.push(`sentence: "${h.words}" is not in the sentence`);
+        else if (ranges.some(([a, b]) => range[0] < b && a < range[1]))
+          errors.push(`sentence: "${h.words}" overlaps another highlight`);
+        else ranges.push(range);
+      }
+      break;
+    }
+    case "compare": {
+      const items = [...block.leftOnly, ...block.both, ...block.rightOnly];
+      if (items.length < 2) errors.push("compare: add at least two items");
+      if (duplicates(items))
+        errors.push("compare: an item can be in only one part");
+      if (duplicates([block.left, block.right]))
+        errors.push("compare: compare two different things");
+      for (const item of items) relation(item);
+      break;
+    }
+    case "web":
+      if (duplicates([block.center, ...block.branches]))
+        errors.push(
+          "web: each branch must be different from the others and the centre",
+        );
+      for (const b of block.branches) relation(b);
+      break;
+    case "compass":
+      break;
     case "mark": {
       const target = drawn.get(block.target);
       if (!target || target.kind === "mark" || target.kind === "note")
@@ -533,8 +800,41 @@ export function checkSketchBlock(
   return errors;
 }
 
+const duplicates = (texts: string[]) => {
+  const seen = texts.map((t) => normalWords(t).join(" "));
+  return new Set(seen).size !== seen.length;
+};
+
+/** Token range [start, end) of a whole-word phrase within text. */
+export function phraseRange(text: string, phrase: string) {
+  const words = text
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => normalWords(w).join(" "));
+  const target = normalWords(phrase);
+  if (!target.length) return null;
+  for (let i = 0; i + target.length <= words.length; i++)
+    if (target.every((w, j) => words[i + j] === w))
+      return [i, i + target.length] as [number, number];
+  return null;
+}
+
 export function markableCount(block: SketchBlock) {
   switch (block.kind) {
+    case "flow":
+      return block.steps.length;
+    case "timeline":
+      return block.events.length;
+    case "wordParts":
+      return block.parts.length;
+    case "sentence":
+      return block.highlights.length;
+    case "compare":
+      return block.leftOnly.length + block.both.length + block.rightOnly.length;
+    case "web":
+      return block.branches.length;
+    case "compass":
+      return block.intermediate ? 8 : 4;
     case "equations":
       return block.lines.length;
     case "fractionBars":
@@ -570,7 +870,7 @@ export function checkSketches(
     errors.push(...checkSketchBlock(block, drawn));
     drawn.set(block.id, block);
   }
-  if (solvesPendingTask(blocks, ctx))
+  if (solvesPendingTask(blocks, ctx, drawn))
     errors.push(
       "a sketch works out the pending task's answer; use a separate example",
     );
