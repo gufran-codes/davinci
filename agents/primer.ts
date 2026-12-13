@@ -18,6 +18,8 @@ import {
   shouldSyncSpeech,
   voiceEndDelay,
   voiceTurnHandling,
+  heardTurn,
+  voiceSpeed,
 } from "./protocol";
 import { VoicePersistence } from "./persistence";
 import { VoiceTurnStreams } from "./turn-stream";
@@ -63,6 +65,8 @@ export default defineAgent({
     >();
     let lastSpokenTurnId: string | undefined;
     let initialSpeechStarted = false;
+    // Holding phrases recently spoken while the tutor was thinking.
+    const holds: string[] = [];
     const turns = new VoiceTurnStreams();
     const presentations = new Map<
       string,
@@ -141,7 +145,7 @@ export default defineAgent({
         const requestId = latestRequestId;
         const speechId = pendingSpeechId;
         return turns.create(
-          async (signal, emit) => {
+          async (signal, emit, flush) => {
             const startedAt = performance.now();
             await persistence.beforeTurn();
             signal.throwIfAborted();
@@ -173,6 +177,15 @@ export default defineAgent({
                 signal.throwIfAborted();
                 if (packet.type === "error") throw Error(packet.message);
                 if (packet.type === "done") return;
+                if (packet.type === "hold") {
+                  // Say it now; the checked reply follows as its own segment.
+                  if (prefix) return;
+                  holds.unshift(packet.text);
+                  holds.length = Math.min(holds.length, 4);
+                  emit(packet.text);
+                  flush();
+                  return;
+                }
                 const incoming = packet.session;
                 if (speechId && incoming.conversation)
                   speechLinks.set(speechId, {
@@ -205,6 +218,9 @@ export default defineAgent({
                 if (packet.delta && firstTextMs === undefined)
                   firstTextMs = Math.round(performance.now() - startedAt);
                 emit(packet.delta);
+                // Each checked step is a whole sentence or more. Speak it now
+                // rather than letting it wait in the TTS buffer for the next.
+                flush();
               },
             );
             void reportMetric({
@@ -243,12 +259,16 @@ export default defineAgent({
         ...(process.env.CARTESIA_VOICE_ID
           ? { voice: process.env.CARTESIA_VOICE_ID }
           : {}),
+        ...(voiceSpeed(process.env.CARTESIA_SPEED)
+          ? { speed: voiceSpeed(process.env.CARTESIA_SPEED) }
+          : {}),
       }),
       vad: await silero.VAD.load(),
       turnHandling: {
         ...voiceTurnHandling(
           process.env.PRIMER_VOICE_END_DELAY_MS,
           process.env.PRIMER_VOICE_TURN_DETECTION !== "vad",
+          process.env.PRIMER_VOICE_INTERRUPTION,
         ),
         turnDetection:
           process.env.PRIMER_VOICE_TURN_DETECTION === "vad"
@@ -315,11 +335,14 @@ export default defineAgent({
     });
     session.on(voice.AgentSessionEventTypes.ConversationItemAdded, (e) => {
       if (e.item.type !== "message" || e.item.role !== "assistant") return;
-      const text = e.item.textContent ?? "";
-      const p = [...presentations.values()]
-        .reverse()
-        .find((p) => (p.spokenText ?? p.text).startsWith(text));
-      if (!p) return;
+      const heard = heardTurn(
+        e.item.textContent ?? "",
+        holds,
+        [...presentations.values()].reverse(),
+        (p) => p.spokenText ?? p.text,
+      );
+      if (!heard) return;
+      const { presentation: p, text } = heard;
       const interrupted = e.item.interrupted;
       void ctx.room.localParticipant?.publishData(
         new TextEncoder().encode(

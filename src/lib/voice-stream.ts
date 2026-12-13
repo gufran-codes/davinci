@@ -3,6 +3,7 @@ import type { PublicSession } from "../server/provider";
 export type VoiceTurnPacket = { requestId: string; sequence: number } & (
   | { type: "state"; session: PublicSession }
   | { type: "speech"; session: PublicSession; delta: string }
+  | { type: "hold"; text: string }
   | { type: "done" }
   | { type: "error"; message: string; status: number }
 );
@@ -33,8 +34,13 @@ export async function readVoiceTurn(
       value.sequence !== sequence++
     )
       throw Error("Out-of-order voice stream");
-    if (!["state", "speech", "done", "error"].includes(value.type))
+    if (!["state", "speech", "hold", "done", "error"].includes(value.type))
       throw Error("Unknown voice packet");
+    if (
+      value.type === "hold" &&
+      (typeof value.text !== "string" || value.text.length > 80)
+    )
+      throw Error("Invalid voice hold");
     if (value.type === "state" || value.type === "speech") {
       if (!value.session || !Number.isInteger(value.session.version))
         throw Error("Invalid voice state");

@@ -52,6 +52,8 @@ export function voiceTurnResponse(
         signal.throwIfAborted();
         return result;
       };
+      // One holding phrase per turn, and never once real speech has started.
+      let spokeOrHeld = false;
       void (async () => {
         try {
           await run({
@@ -60,7 +62,13 @@ export function voiceTurnResponse(
               send({ type: "state", session: await snapshot(session) });
             },
             async onSpeech(session, delta) {
+              spokeOrHeld = true;
               send({ type: "speech", session: await snapshot(session), delta });
+            },
+            async onHold(text) {
+              if (spokeOrHeld) return;
+              spokeOrHeld = true;
+              send({ type: "hold", text });
             },
           });
           signal.throwIfAborted();

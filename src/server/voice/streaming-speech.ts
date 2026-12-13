@@ -25,6 +25,9 @@ export interface SpeechDelivery {
   onState(session: LearningSession): Promise<void>;
   /** Only persisted, checked text; delta extends the last approved prefix. */
   onSpeech(session: LearningSession, delta: string): Promise<void>;
+  /** A slower model step is starting: voice may say a short holding phrase.
+   * It carries no lesson content and is never stored as tutor speech. */
+  onHold?(text: string): Promise<void>;
 }
 
 export async function streamTutorSpeech(

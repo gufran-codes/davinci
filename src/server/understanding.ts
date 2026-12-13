@@ -59,6 +59,7 @@ import {
   type VisualDirection,
 } from "../lib/teaching/scene-plan";
 import { interpretTaskUtterance } from "../lib/conversation/interpretation";
+import { holdingPhrase } from "../lib/conversation/holding-phrase";
 import {
   interpretStudentTurn,
   needsSemanticUnderstanding,
@@ -419,6 +420,9 @@ async function renderConversationSpeech(
         cognitiveLoad: presentation.cognitiveLoad,
       }),
     };
+    await delivery?.onHold?.(
+      holdingPhrase(presentation.intent, presentation.turnId),
+    );
     if (delivery && speechRenderer.stream)
       return await streamTutorSpeech(child, next, delivery, (onChunk) =>
         speechRenderer.stream!(renderInput, {
@@ -615,6 +619,7 @@ async function performConversationTurn(
         s.question.subject !== "Math" &&
         !s.question.choices?.includes(understood.answer ?? "")))
   ) {
+    await delivery?.onHold?.(holdingPhrase(local.intent, input.requestId));
     try {
       understood = await interpreter.understand(
         {
