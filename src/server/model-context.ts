@@ -30,8 +30,15 @@ function dialogueContext(state: TeachingState, excludeCurrent = false) {
   const delivered = eligible.slice(-3);
   const focused = eligible.findLast((e) => e.gapId === memory?.activeGapId);
   if (focused && !delivered.includes(focused)) delivered[0] = focused;
+  const probe = (academic.dialogueMemory as DialogueMemory | undefined)?.probe;
   return (
     memory && {
+      // A question the tutor asked to check understanding; the next reply
+      // answers it, not the assessment task.
+      pendingTutorQuestion:
+        probe && probe.turnId !== academic.currentTurnId
+          ? probe.question
+          : undefined,
       preference: memory.preference,
       responseDepth: memory.responseDepth,
       activeGapId: memory.activeGapId,

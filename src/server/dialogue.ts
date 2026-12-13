@@ -2,10 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { getQuestion } from "../lib/curriculum";
 import type { LearningSession, Question } from "../lib/types";
 import type { UnderstoodTurn } from "../lib/conversation/intent";
-import type {
-  DialogueMemory,
-  DialoguePlan,
+import {
+  tutorMoves,
+  type DialogueMemory,
+  type DialoguePlan,
+  type TutorMove,
 } from "../lib/conversation/student-dialogue";
+import { choiceClaim } from "../lib/conversation/intent";
 import { validateDialogue } from "../lib/conversation/student-dialogue";
 import { memoryFor } from "../lib/teaching/adaptive";
 import {
@@ -244,6 +247,7 @@ export function planDialogue(
     );
     if (prior?.structure) plan.structure = structuredClone(prior.structure);
   }
+  plan.allowedMoves = allowedTutorMoves(s, plan, turn);
   memory.plan = plan;
   return plan;
 }
@@ -447,4 +451,162 @@ export function recordDialogueExplanation(
     gap.explanationIds = [...gap.explanationIds, p.turnId].slice(-8);
   // Offering an explanation never resolves a gap or awards mastery.
   if (gap && gap.status !== "resolved") gap.status = "explained";
+}
+
+const teachingMoves: TutorMove[] = [
+  "hint",
+  "direct_explanation",
+  "worked_example",
+  "analogy_repair",
+  "check_understanding",
+];
+
+/** Moves the tutor model may choose for this turn. Code keeps grading,
+ * lifecycle, guided steps, answer access and independent checks: those turns
+ * get no choice and the planned mode stands. */
+export function allowedTutorMoves(
+  s: LearningSession,
+  plan: DialoguePlan,
+  turn: UnderstoodTurn,
+): TutorMove[] {
+  const m = memoryFor(s);
+  const memory = dialogueMemory(s);
+  if (
+    ["SESSION_REVIEW", "COMPLETE"].includes(s.state) ||
+    ![
+      "hint",
+      "direct_explanation",
+      "worked_example",
+      "analogy_repair",
+      "feedback",
+    ].includes(plan.mode) ||
+    ["reveal", "repeat", "wait", "resume", "end_session", "finish"].includes(
+      turn.intent,
+    ) ||
+    turn.needsClarification ||
+    m.guidedPractice ||
+    m.visualFocus
+  )
+    return [];
+  // An independent check stays independent unless the student asks for help.
+  if (
+    plan.mode === "feedback" &&
+    m.activeIndependentCheck?.questionId === s.question.id
+  )
+    return [];
+  const moves: TutorMove[] = [
+    "direct_explanation",
+    "worked_example",
+    "practice",
+  ];
+  if (memory.preference !== "explain") moves.unshift("hint");
+  if (plan.mode === "analogy_repair" || plan.structure?.mappings.length)
+    moves.push("analogy_repair");
+  if (
+    memory.preference !== "explain" &&
+    (memory.probeStreak ?? 0) < 2 &&
+    !plan.focusStep
+  )
+    moves.push("check_understanding");
+  if (
+    (tutorMoves as readonly string[]).includes(plan.mode) &&
+    !moves.includes(plan.mode as TutorMove)
+  )
+    moves.push(plan.mode as TutorMove);
+  return moves;
+}
+
+/** Adopt the tutor model's chosen move into the stored plan. Idempotent, so a
+ * streamed turn can apply it on every committed chunk. Returns the mode the
+ * plan had before, or undefined when nothing changed. */
+export function applyTutorMove(
+  s: LearningSession,
+  move: TutorMove | "follow_plan" | undefined,
+) {
+  const plan = dialogueMemory(s).plan;
+  if (!plan || !move || move === "follow_plan") return;
+  if (!plan.allowedMoves?.includes(move)) throw Error("move_not_allowed");
+  plan.ledByModel = true;
+  if (plan.mode === move) return;
+  const from = plan.mode;
+  plan.mode = move;
+  plan.questionPolicy =
+    move === "check_understanding" || move === "practice"
+      ? "required"
+      : move === "hint"
+        ? "optional"
+        : "none";
+  plan.reason = `The tutor chose ${move.replace(/_/g, " ")} for this turn.`;
+  return from;
+}
+
+/** Help the model chose on its own is still help: record it exactly like the
+ * planned explanation path, so mastery credit stays honest. */
+export function recordModelAssistance(
+  s: LearningSession,
+  from: DialoguePlan["mode"] | undefined,
+  move: TutorMove,
+) {
+  if (!from || !teachingMoves.includes(move)) return;
+  if (
+    ["hint", "direct_explanation", "worked_example", "analogy_repair"].includes(
+      from,
+    )
+  )
+    return; // The planned path already recorded this turn's assistance.
+  const m = memoryFor(s);
+  s.assistance = Math.max(1, s.assistance);
+  m.assistanceLedger.push({
+    questionId: s.question.id,
+    conceptId: s.question.conceptId,
+    strategy: s.decision.strategy,
+    kind:
+      move === "worked_example"
+        ? "worked_example"
+        : move === "check_understanding"
+          ? "focus"
+          : "hint",
+    level: s.assistance,
+    turn: m.reasoningPath.length,
+    supportedSuccess: false,
+    independentlyVerified: false,
+  });
+  m.assistanceLedger = m.assistanceLedger.slice(-40);
+}
+
+/** Is this student turn a reply to the tutor's own check question? Only a
+ * displayed choice or an explicit "my answer is" still counts as a task answer. */
+export function tutorProbeReply(
+  s: LearningSession,
+  turn: UnderstoodTurn,
+  transcript: string,
+  source: "voice" | "text" | "canvas",
+) {
+  const probe = dialogueMemory(s).probe;
+  if (
+    !probe ||
+    probe.questionId !== s.question.id ||
+    probe.turnId !== s.conversation?.turnId ||
+    source === "canvas" ||
+    // A free reply the offline reader cannot classify is still a reply.
+    !["answer", "correction", "reasoning", "off_topic"].includes(turn.intent) ||
+    /^(?:my answer is|the answer is|my final answer|i choose|i pick)\b/i.test(
+      transcript.trim(),
+    )
+  )
+    return;
+  const claim = choiceClaim(transcript);
+  if (
+    turn.selectedChoice ||
+    s.question.choices?.some(
+      (c) =>
+        c.toLowerCase() === claim ||
+        c.toLowerCase() === turn.answer?.toLowerCase(),
+    ) ||
+    Object.keys(s.question.choiceLabels ?? {}).some(
+      (label) => label.toLowerCase() === claim,
+    )
+  )
+    return;
+  return probe;
 }

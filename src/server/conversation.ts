@@ -1,7 +1,12 @@
 import { alignWhiteboard } from "../lib/teaching/whiteboard-playback";
 import { prepareBoardLesson } from "../lib/teaching/board-lesson";
 import { checkedTeachingActions, retainTeachingBoard } from "./teaching-board";
-import type { TeachingStep } from "../lib/teaching/teaching-step";
+import {
+  stepSketches,
+  type TeachingStep,
+  type TutorMoveChoice,
+} from "../lib/teaching/teaching-step";
+import { sketchNumbers } from "../lib/teaching/sketch";
 import type { CanvasAction } from "../lib/teaching/whiteboard";
 import type { BoardFocus } from "../lib/teaching/visual-reference";
 import { resolveVisualFocus, visualQuestion } from "./visual-focus";
@@ -64,10 +69,13 @@ import { routineReply } from "../lib/conversation/routine-turn";
 import { successBridge } from "../lib/teaching/progression";
 import { interpretStudentTurn } from "../lib/conversation/student-dialogue";
 import {
+  applyTutorMove,
   dialogueMemory,
   explanationDraft,
   planDialogue,
   recordDialogueExplanation,
+  recordModelAssistance,
+  tutorProbeReply,
 } from "./dialogue";
 import {
   taskSnapshot,
@@ -326,7 +334,9 @@ function verifyTutorTurn(s: LearningSession, p: ConversationPresentation) {
     ].slice(-12);
     if (
       memory.checkpoint?.questionId === s.question.id &&
-      memory.dialogue?.plan?.questionPolicy !== "none"
+      memory.dialogue?.plan?.questionPolicy !== "none" &&
+      // The tutor's own check question is not the authored checkpoint.
+      memory.dialogue?.plan?.mode !== "check_understanding"
     ) {
       // The student, interpreter, and canvas must all refer to the question
       // actually emitted after the guard (and optional wording renderer).
@@ -367,6 +377,8 @@ export function replaceTutorSpeech(
     visualDirection?: VisualDirection | null;
     teachingNote?: string | null;
     teaching?: { steps: TeachingStep[]; candidates: CanvasAction[] };
+    /** The tutor model's chosen move, already checked against this plan. */
+    move?: TutorMoveChoice;
     stream?: {
       expectedText: string;
       first: boolean;
@@ -385,6 +397,14 @@ export function replaceTutorSpeech(
       if (input.stream)
         throw new HttpError(409, "Speech turn is no longer active.");
       return s;
+    }
+    // Adopt the tutor's move before any check, so every check judges the
+    // reply against the plan it actually follows.
+    let movedFrom: ReturnType<typeof applyTutorMove>;
+    try {
+      movedFrom = applyTutorMove(s, input.move);
+    } catch {
+      throw new HttpError(422, "That teaching move is not allowed now.");
     }
     if (input.stream) {
       const currentText = s.conversation.spokenText ?? s.conversation.text;
@@ -406,6 +426,7 @@ export function replaceTutorSpeech(
         );
       const checks = responseQuality(s, input.spokenText, {
         partial: input.stream.status !== "complete",
+        sketchNumbers: sketchNumbers(stepSketches(input.teaching?.steps ?? [])),
       });
       if (checks.length)
         throw new HttpError(422, "Speech did not pass the response checks.");
@@ -417,6 +438,9 @@ export function replaceTutorSpeech(
       ...s.conversation,
       spokenText: input.spokenText,
     };
+    const plan = dialogueMemory(s).plan;
+    if (plan?.ledByModel && plan.mode === "practice")
+      p.teachingMove = "return_to_task";
     // The deterministic policy already checked repetition against the prior
     // turn. Re-check every other invariant after optional language rendering.
     const prior = s.conversation;
@@ -479,6 +503,25 @@ export function replaceTutorSpeech(
       ];
     }
     s.conversation = p;
+    if (input.move && input.move !== "follow_plan")
+      recordModelAssistance(s, movedFrom, input.move);
+    if (
+      plan?.mode === "check_understanding" &&
+      !input.quality?.usedFallback &&
+      (!input.stream || input.stream.status === "complete")
+    ) {
+      const question = questionsIn(p.spokenText ?? p.text).at(-1);
+      const dialogue = dialogueMemory(s);
+      if (question && dialogue.probe?.turnId !== p.turnId) {
+        dialogue.probe = {
+          turnId: p.turnId,
+          questionId: s.question.id,
+          gapId: plan.gapId,
+          question,
+        };
+        dialogue.probeStreak = (dialogue.probeStreak ?? 0) + 1;
+      }
+    }
     if (memory.lastTurnTrace) memory.lastTurnTrace.quality = input.quality;
     memory.recentTutorTurns = (memory.recentTutorTurns ?? []).map((t) =>
       t.turnId === p.turnId ? { ...t, text: p.spokenText ?? p.text } : t,
@@ -886,7 +929,26 @@ export function converse(
       interpretationSource: "local",
     };
     m.lastUtterance = input.transcript;
+    // A reply to the tutor's own check question is talked through, never
+    // graded as the task, never an attempt, never mastery evidence.
+    const probe = tutorProbeReply(s, turn, input.transcript, input.source);
+    const dialogue = dialogueMemory(s);
+    dialogue.probe = undefined;
+    if (probe) {
+      turn.intent = "reasoning";
+      turn.reasoning = input.transcript.slice(0, 500);
+      turn.answer = undefined;
+      turn.answerTarget = undefined;
+      turn.selectedChoice = undefined;
+      turn.needsClarification = false;
+      turn.ambiguity = "clear";
+    } else dialogue.probeStreak = 0;
     const dialoguePlan = planDialogue(s, turn, input.transcript);
+    if (probe)
+      dialoguePlan.probe = {
+        question: probe.question,
+        reply: input.transcript.slice(0, 500),
+      };
     if (turn.reasoning || turn.intent === "reasoning")
       m.recentReasoning = [
         ...m.recentReasoning,
@@ -973,7 +1035,16 @@ export function converse(
       ) &&
       input.transcript.trim().length > 0 &&
       !/\?\s*$/.test(input.transcript);
-    if (turn.needsClarification || turn.ambiguity === "ambiguous") {
+    if (probe) {
+      event(s, "tutor_check_answered", {
+        questionId: s.question.id,
+        checkQuestion: probe.question,
+        masteryCredit: 0,
+      });
+      // Offline there is no reliable judge of a free reply: stay neutral and
+      // return to the task the tutor's question was preparing for.
+      direct = `Thanks for explaining your thinking. Let’s use it on the question. ${focusingQuestion(s)}`;
+    } else if (turn.needsClarification || turn.ambiguity === "ambiguous") {
       const focus = taskSnapshot(s).focus;
       direct =
         focus.kind === "guided_step" || focus.kind === "observation"
@@ -1432,6 +1503,13 @@ export function converse(
     s.version++;
     const p = presentation(s, turn.intent, prefix);
     p.assessment = assessment;
+    // A graded answer that moves the lesson on keeps code's acknowledgement
+    // and next task; the tutor model does not choose that move.
+    if (
+      assessment &&
+      (assessment.correct || assessment.questionId !== s.question.id)
+    )
+      dialoguePlan.allowedMoves = [];
     // Process the answer once through the existing assessor, then address the
     // remaining request against its original task, not the newly selected key.
     if (assessment && turn.dialogue?.request && s.state !== "COMPLETE") {
@@ -1454,7 +1532,7 @@ export function converse(
     }
     if (memoryFor(s).awaitingReasoning && s.feedback)
       p.teachingMove = "ask_reasoning";
-    if (returnedFromGuidedSteps) p.teachingMove = "return_to_task";
+    if (returnedFromGuidedSteps || probe) p.teachingMove = "return_to_task";
     if (direct) {
       p.text = direct;
       p.spokenText = direct;

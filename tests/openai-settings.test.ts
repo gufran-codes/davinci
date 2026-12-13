@@ -107,6 +107,7 @@ test("actual interpreter and speaker requests send Sol settings and parse checke
           : {
               questionId: speech.questionId,
               strategyId: speech.strategyId,
+              move: "follow_plan",
               steps: [{ speech: speech.speech, board: null }],
             };
       return new Response(
@@ -162,6 +163,7 @@ test("actual interpreter and speaker requests send Sol settings and parse checke
     visualDirection: null,
     teachingNote: null,
     steps: [{ speech: speech.speech, board: null }],
+    move: "follow_plan",
   });
   assert.equal(calls, 2);
 });

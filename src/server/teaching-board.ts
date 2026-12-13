@@ -20,7 +20,18 @@ export function canDrawForTurn(s: LearningSession) {
       "direct_explanation",
       "worked_example",
       "analogy_repair",
+      "check_understanding",
     ].includes(mode ?? "") ||
+      // The tutor may still choose a move that draws.
+      (mode === "feedback" &&
+        s.teaching?.dialogue?.plan?.allowedMoves?.some((m) =>
+          [
+            "hint",
+            "direct_explanation",
+            "worked_example",
+            "check_understanding",
+          ].includes(m),
+        )) ||
       Boolean(
         s.conversation?.boardLesson &&
         s.teaching?.revealedAnswer?.questionId === s.question.id,
@@ -102,5 +113,6 @@ export function checkedTeachingActions(
     turnId: s.conversation!.turnId,
     canDraw: canDrawForTurn(s),
     preserveExisting: Boolean(s.teaching?.visualFocus),
+    answerRevealed: Boolean(s.teaching?.revealedAnswer),
   });
 }

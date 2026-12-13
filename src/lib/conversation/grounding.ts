@@ -5,6 +5,7 @@ import type { UnderstoodTurn } from "./intent";
 import { dialogueStyleChecks } from "../teaching/speech";
 import { tutorSpeechBudget } from "../teaching/response-budget";
 import type { ConversationPresentation } from "../teaching/types";
+import { sketchNumbers } from "../teaching/sketch";
 
 /** A snapshot of the task the child actually answered, before assessment moves on. */
 export function taskSnapshot(s: LearningSession) {
@@ -37,16 +38,20 @@ export function responsePlan(
     "confidence",
   ];
   const requiredQuestion =
-    dialogue?.questionPolicy === "none" || dialogue?.mode === "social"
+    dialogue?.questionPolicy === "none" ||
+    dialogue?.mode === "social" ||
+    dialogue?.mode === "check_understanding"
       ? undefined
-      : (p?.assessment?.correct &&
-            p.assessment.questionId !== task.questionId) ||
-          (p?.intent === "resume" && !s.teaching?.lastUtterance)
+      : dialogue?.mode === "practice" && dialogue.ledByModel
         ? task.focus.prompt
-        : !conversational.includes(p?.intent ?? "") &&
-            ["guided_step", "observation"].includes(task.focus.kind)
+        : (p?.assessment?.correct &&
+              p.assessment.questionId !== task.questionId) ||
+            (p?.intent === "resume" && !s.teaching?.lastUtterance)
           ? task.focus.prompt
-          : undefined;
+          : !conversational.includes(p?.intent ?? "") &&
+              ["guided_step", "observation"].includes(task.focus.kind)
+            ? task.focus.prompt
+            : undefined;
   return {
     task,
     speechBudget: tutorSpeechBudget({
@@ -144,7 +149,7 @@ export function textSimilarity(a: string, b: string) {
 export function responseQuality(
   s: LearningSession,
   speech: string,
-  options: { partial?: boolean } = {},
+  options: { partial?: boolean; sketchNumbers?: string[] } = {},
 ) {
   const plan = responsePlan(s),
     checks: string[] = [];
@@ -167,6 +172,21 @@ export function responseQuality(
   )
     checks.push("unnecessary_reasoning_gate");
   if ((text.match(/\?/g) ?? []).length > 2) checks.push("question_overload");
+  if (plan.dialogue?.mode === "check_understanding" && !options.partial) {
+    // The tutor's own check question: exactly one, at the end, and not the
+    // task itself (asking the task is the practice move).
+    const questions = text.match(/[^.!?]*\?/g) ?? [];
+    if (questions.length !== 1 || !text.trimEnd().endsWith("?"))
+      checks.push("check_question_shape");
+    else if (
+      textSimilarity(questions[0], plan.task.focus.prompt) > 0.6 ||
+      textSimilarity(questions[0], plan.task.prompt) > 0.6 ||
+      /\b(?:does (?:that|this|it) make sense|got it|understand)\?$/i.test(
+        questions[0].trim(),
+      )
+    )
+      checks.push("weak_check_question");
+  }
   if (plan.dialogue?.questionPolicy === "none" && text.includes("?"))
     checks.push("unrequested_quiz");
   const intent = s.conversation?.intent;
@@ -291,7 +311,17 @@ export function responseQuality(
     s.question.subject === "Math" &&
     !["tangent", "social"].includes(plan.dialogue?.mode ?? "")
   ) {
-    const allowed = new Set(context.match(/\d+(?:\.\d+)?/g) ?? []);
+    // Numbers in a checked board sketch (this reply's or one already on the
+    // board) have passed arithmetic checks, so speech may refer to them.
+    const drawn = [
+      ...(s.conversation?.boardBase ?? []),
+      ...(s.conversation?.canvasActions ?? []),
+    ].flatMap((a) => (a.type === "drawSketch" ? [a.block] : []));
+    const allowed = new Set([
+      ...(context.match(/\d+(?:\.\d+)?/g) ?? []),
+      ...sketchNumbers(drawn),
+      ...(options.sketchNumbers ?? []),
+    ]);
     if ((text.match(/\d+(?:\.\d+)?/g) ?? []).some((n) => !allowed.has(n)))
       checks.push("unplanned_quantity");
   }
