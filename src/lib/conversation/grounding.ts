@@ -38,16 +38,20 @@ export function responsePlan(
     "confidence",
   ];
   const requiredQuestion =
-    dialogue?.questionPolicy === "none" || dialogue?.mode === "social"
+    dialogue?.questionPolicy === "none" ||
+    dialogue?.mode === "social" ||
+    dialogue?.mode === "check_understanding"
       ? undefined
-      : (p?.assessment?.correct &&
-            p.assessment.questionId !== task.questionId) ||
-          (p?.intent === "resume" && !s.teaching?.lastUtterance)
+      : dialogue?.mode === "practice" && dialogue.ledByModel
         ? task.focus.prompt
-        : !conversational.includes(p?.intent ?? "") &&
-            ["guided_step", "observation"].includes(task.focus.kind)
+        : (p?.assessment?.correct &&
+              p.assessment.questionId !== task.questionId) ||
+            (p?.intent === "resume" && !s.teaching?.lastUtterance)
           ? task.focus.prompt
-          : undefined;
+          : !conversational.includes(p?.intent ?? "") &&
+              ["guided_step", "observation"].includes(task.focus.kind)
+            ? task.focus.prompt
+            : undefined;
   return {
     task,
     speechBudget: tutorSpeechBudget({
@@ -168,6 +172,21 @@ export function responseQuality(
   )
     checks.push("unnecessary_reasoning_gate");
   if ((text.match(/\?/g) ?? []).length > 2) checks.push("question_overload");
+  if (plan.dialogue?.mode === "check_understanding" && !options.partial) {
+    // The tutor's own check question: exactly one, at the end, and not the
+    // task itself (asking the task is the practice move).
+    const questions = text.match(/[^.!?]*\?/g) ?? [];
+    if (questions.length !== 1 || !text.trimEnd().endsWith("?"))
+      checks.push("check_question_shape");
+    else if (
+      textSimilarity(questions[0], plan.task.focus.prompt) > 0.6 ||
+      textSimilarity(questions[0], plan.task.prompt) > 0.6 ||
+      /\b(?:does (?:that|this|it) make sense|got it|understand)\?$/i.test(
+        questions[0].trim(),
+      )
+    )
+      checks.push("weak_check_question");
+  }
   if (plan.dialogue?.questionPolicy === "none" && text.includes("?"))
     checks.push("unrequested_quiz");
   const intent = s.conversation?.intent;

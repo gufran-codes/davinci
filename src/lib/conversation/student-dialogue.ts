@@ -1,3 +1,4 @@
+import { tutorMoves, type TutorMove } from "./tutor-moves";
 import type { LearningSession, Question } from "../types";
 import type { UnderstoodTurn } from "./intent";
 import { interpretTaskUtterance } from "./interpretation";
@@ -55,7 +56,18 @@ export interface DialogueMemory {
     outcome: "unconfirmed" | "not_helpful" | "understood";
   }[];
   plan?: DialoguePlan;
+  /** A short question the tutor itself asked to check understanding. Its
+   * reply is discussed, never graded as the task or counted toward mastery. */
+  probe?: {
+    turnId: string;
+    questionId: string;
+    gapId?: string;
+    question: string;
+  };
+  /** Consecutive tutor turns that ended in its own check question. */
+  probeStreak?: number;
 }
+export { tutorMoves, type TutorMove };
 export type ResponseMode =
   | "feedback"
   | "hint"
@@ -65,6 +77,7 @@ export type ResponseMode =
   | "analogy_repair"
   | "tangent"
   | "practice"
+  | "check_understanding"
   | "social";
 export interface DialoguePlan {
   boardRequested?: boolean;
@@ -82,6 +95,12 @@ export interface DialoguePlan {
   example?: Question;
   fallback?: string;
   structure?: ExplanationStructure;
+  /** Moves the tutor model may choose this turn. Empty: code's mode stands. */
+  allowedMoves?: TutorMove[];
+  /** Set when the tutor model chose this turn's move. */
+  ledByModel?: boolean;
+  /** The tutor's own check question the student is replying to. */
+  probe?: { question: string; reply: string };
 }
 
 /** Offline extraction is deliberately conservative. Free-form meaning is the

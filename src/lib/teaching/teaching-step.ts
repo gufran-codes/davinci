@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Question } from "../types";
 import { canvasActionSchema, type CanvasAction } from "./whiteboard";
 import { speechWords } from "./response-budget";
+import { tutorMoves } from "../conversation/tutor-moves";
 import { focusCandidates } from "./visual-transformations";
 import {
   checkSketches,
@@ -34,17 +35,36 @@ const modelTeachingStepSchema = z.object({
   speech: teachingStepSchema.shape.speech,
   board: z.object({ ...boardFields, sketch: sketches }).nullable(),
 });
+export const tutorMoveSchema = z
+  .enum([...tutorMoves, "follow_plan"])
+  .describe(
+    "Your teaching move: one of responsePlan.dialogue.allowedMoves, or follow_plan",
+  );
+export type TutorMoveChoice = z.infer<typeof tutorMoveSchema>;
 export const teachingResponseSchema = z.object({
   questionId: z.string(),
   strategyId: z.string(),
+  move: tutorMoveSchema,
   steps: z.array(modelTeachingStepSchema).min(1).max(16),
 });
 
 export const stepSketches = (steps: TeachingStep[]): SketchBlock[] =>
   steps.flatMap((step) => step.board?.sketch ?? []);
 
+export const moveInstructions = `CHOOSING YOUR MOVE
+You lead this conversation like a good human tutor; code still owns marking, attempts, mastery and answer access. When responsePlan.dialogue.allowedMoves is non-empty, choose the move that fits what THIS student needs now, judged from their words and dialogueMemory, not a fixed ladder. Otherwise use follow_plan. The plan's mode is a suggestion, not an order.
+- hint: one useful step or connection; they keep doing the thinking. Good when they are close or asked to work it out themselves.
+- direct_explanation: explain the missing connection plainly, no quiz. Good after repeated confusion, a "just explain", or a why-question.
+- worked_example: work a SEPARATE example step by step (sketch it), then stop. Good when explanations have not landed.
+- analogy_repair: fix an earlier analogy by mapping each part explicitly.
+- check_understanding: teach briefly if needed, then end with ONE short question of your own that tests the exact connection (not the task itself, not yes/no, not "does that make sense"). Use it to find out what they think before explaining more, or to confirm an explanation landed. Never twice in a row on the same point.
+- practice: they are ready; give at most one bridging sentence and then ask requiredQuestion, which code supplies.
+When responsePlan.dialogue.probe is present, the student is answering YOUR earlier check question: say plainly whether their reasoning holds and why, correct any slip kindly, then choose what comes next. Their reply is never marked.
+Vary moves like a real teacher would; do not default to the same one every turn. Ask at most one question per reply.`;
+
 export const teachingStepInstructions = `TEACHING STEPS
-Return questionId, strategyId, then steps in that order. Each step contains EXACTLY ONE complete spoken sentence, ending in punctuation, and board, which defaults to null. Start a NEW step for every next sentence; never put a multi-sentence paragraph in one step. The sole exception is the exact requiredQuestion, which must remain intact. The combined speech must obey the same total speechBudget. Use a single step only for an answer that needs one sentence.
+Return questionId, strategyId, move, then steps in that order.
+${moveInstructions} Each step contains EXACTLY ONE complete spoken sentence, ending in punctuation, and board, which defaults to null. Start a NEW step for every next sentence; never put a multi-sentence paragraph in one step. The sole exception is the exact requiredQuestion, which must remain intact. The combined speech must obey the same total speechBudget. Use a single step only for an answer that needs one sentence.
 When boardContext.requested is true, this is a board-led explanation, not a verbal answer with an optional decoration. Use the supplied relevant model in the sentence explaining it, then show one change or evidence focus per step and explain WHY it follows. Include short notes that connect the representation to the principle. If no prepared model fits, sketch the relationship yourself (see SKETCHING) rather than show an unrelated diagram. Do not claim a picture exists unless that step selects it. Keep the current problem; use a separate example only if the dialogue plan explicitly selects one. Address a follow-up's specific doubt, not the whole lesson again.
 Example shape: steps:[{speech:"Dividing adds lines, not more area.",board:null},{speech:"The colored region still covers the same amount.",board:null}]. These are format examples, not sentences to reuse.
 Do not add a drawing for greetings, praise, a tangent, or a simple answer. Draw only if it clarifies a relationship, works a checked step, focuses source evidence, or records a useful principle. Use boardContext.candidates IDs for prepared models, or board.sketch blocks; never supply coordinates, markup or code. Describe the selected model accurately using its supplied data. An existing board may remain untouched. Transformation candidates have ordered stages: select the initial state in its explanatory sentence, then each change in a later sentence. Do not select all stages in one step. For fractions the colored area stays fixed as partition lines are added; for balance equations apply the same operation on both sides. Focus only the particle or source quote relevant to the student's doubt.

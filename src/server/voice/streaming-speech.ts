@@ -5,10 +5,12 @@ import {
   responseQuality,
 } from "../../lib/conversation/grounding";
 import { replaceTutorSpeech } from "../conversation";
+import { applyTutorMove } from "../dialogue";
 import { HttpError, sessionById } from "../repository";
 import {
   stepSketches,
   type TeachingStep,
+  type TutorMoveChoice,
 } from "../../lib/teaching/teaching-step";
 import { sketchNumbers } from "../../lib/teaching/sketch";
 import {
@@ -30,12 +32,16 @@ export async function streamTutorSpeech(
   next: LearningSession,
   delivery: SpeechDelivery,
   generate: (
-    onChunk: (chunk: TeachingStep) => Promise<void>,
+    onChunk: (chunk: TeachingStep, move?: TutorMoveChoice) => Promise<void>,
   ) => Promise<string>,
 ) {
   const presentation = next.conversation!;
   const draft = presentation.spokenText ?? presentation.text;
-  const requiredQuestion = responsePlan(next).requiredQuestion;
+  // The tutor declares its move before the first sentence; every check then
+  // judges the reply against the plan that move produces.
+  let move: TutorMoveChoice | undefined;
+  let target = next;
+  let requiredQuestion = responsePlan(next).requiredQuestion;
   let prefix = "";
   let current = next;
   const candidates = teachingBoardContext(next).candidates;
@@ -58,19 +64,31 @@ export async function streamTutorSpeech(
         usedFallback: failures.length > 0,
       },
       teaching: { steps, candidates },
+      move,
       stream: { expectedText: prefix || draft, first: !prefix, status, draft },
     });
     prefix = text;
     if (publish) await delivery.onSpeech(current, delta);
   };
   try {
-    const final = await generate(async (chunk) => {
+    const final = await generate(async (chunk, chosen) => {
       delivery.signal.throwIfAborted();
-      chunk = prepareTeachingSteps(next, [chunk])[0];
+      if (!steps.length && chosen && chosen !== "follow_plan") {
+        target = structuredClone(next);
+        try {
+          applyTutorMove(target, chosen);
+        } catch {
+          failures.push("move_not_allowed");
+          throw Error("stream_move_not_allowed");
+        }
+        move = chosen;
+        requiredQuestion = responsePlan(target).requiredQuestion;
+      }
+      chunk = prepareTeachingSteps(target, [chunk])[0];
       if (!completeSpeechChunk(chunk.speech, requiredQuestion))
         throw Error("incomplete_speech_chunk");
       const candidate = prefix ? `${prefix} ${chunk.speech}` : chunk.speech;
-      const checks = responseQuality(next, candidate, {
+      const checks = responseQuality(target, candidate, {
         partial: true,
         sketchNumbers: sketchNumbers(stepSketches([...steps, chunk])),
       });
@@ -78,14 +96,14 @@ export async function streamTutorSpeech(
         failures.push(...checks);
         throw Error("stream_quality_failed");
       }
-      checkedTeachingActions(next, [...steps, chunk], candidates);
+      checkedTeachingActions(target, [...steps, chunk], candidates);
       steps.push(chunk);
       await commit(candidate, "streaming");
     });
     if (!prefix || final !== prefix) throw Error("stream_final_mismatch");
     if (presentation.boardLesson && !steps.some((step) => step.board))
       throw Error("requested_whiteboard_missing");
-    const checks = responseQuality(next, prefix, {
+    const checks = responseQuality(target, prefix, {
       sketchNumbers: sketchNumbers(stepSketches(steps)),
     });
     if (checks.length) {
@@ -134,7 +152,7 @@ export async function streamTutorSpeech(
         ? `${prefix} ${requiredQuestion}`
         : prefix;
     if (
-      !responseQuality(next, finished, {
+      !responseQuality(target, finished, {
         sketchNumbers: sketchNumbers(stepSketches(steps)),
       }).length &&
       (!presentation.boardLesson || steps.some((step) => step.board))

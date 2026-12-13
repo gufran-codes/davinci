@@ -4,13 +4,18 @@ import { interpreterContext, speakerContext } from "./model-context";
 import { trackModelRequest, withModelUsage } from "./model-usage";
 import { one } from "./db";
 import { tutorInstructions } from "./tutor-instructions";
-import { closedTeachingSteps } from "../lib/conversation/teaching-step-stream";
+import {
+  closedTeachingSteps,
+  streamedMove,
+} from "../lib/conversation/teaching-step-stream";
 import {
   teachingResponseSchema,
   teachingStepInstructions,
+  tutorMoveSchema,
   stepSketches,
   SketchError,
   type TeachingStep,
+  type TutorMoveChoice,
 } from "../lib/teaching/teaching-step";
 import { sketchNumbers } from "../lib/teaching/sketch";
 import {
@@ -48,6 +53,7 @@ import {
   routineReply,
 } from "../lib/conversation/routine-turn";
 import { dialogueFocus } from "../lib/conversation/dialogue";
+import { applyTutorMove } from "./dialogue";
 import {
   visualSources,
   type VisualDirection,
@@ -198,7 +204,7 @@ export interface ConversationSpeaker {
     input: Parameters<ConversationSpeaker["render"]>[0],
     options: {
       signal: AbortSignal;
-      onChunk: (chunk: TeachingStep) => Promise<void>;
+      onChunk: (chunk: TeachingStep, move?: TutorMoveChoice) => Promise<void>;
     },
   ): Promise<string>;
   render(input: {
@@ -224,6 +230,7 @@ export interface ConversationSpeaker {
         visualDirection: VisualDirection | null;
         teachingNote?: string | null;
         steps?: TeachingStep[];
+        move?: TutorMoveChoice;
       }
   >;
 }
@@ -236,7 +243,7 @@ export class OpenAIConversationSpeaker implements ConversationSpeaker {
     input: Parameters<ConversationSpeaker["render"]>[0],
     options: {
       signal: AbortSignal;
-      onChunk: (chunk: TeachingStep) => Promise<void>;
+      onChunk: (chunk: TeachingStep, move?: TutorMoveChoice) => Promise<void>;
     },
   ) {
     const settings = openAISettings("tutor");
@@ -268,8 +275,12 @@ export class OpenAIConversationSpeaker implements ConversationSpeaker {
           if (event.type !== "response.output_text.delta") continue;
           snapshot += event.delta;
           const chunks = closedTeachingSteps(snapshot, identity);
+          const move = tutorMoveSchema.safeParse(streamedMove(snapshot));
           while (emitted < chunks.length)
-            await options.onChunk(chunks[emitted++]);
+            await options.onChunk(
+              chunks[emitted++],
+              move.success ? move.data : undefined,
+            );
         }
         return await stream.finalResponse();
       } finally {
@@ -317,6 +328,7 @@ export class OpenAIConversationSpeaker implements ConversationSpeaker {
           visualDirection: null,
           teachingNote: null,
           steps: output.steps,
+          move: output.move,
         }
       : "";
   }
@@ -421,17 +433,34 @@ async function renderConversationSpeech(
       value: Awaited<ReturnType<ConversationSpeaker["render"]>>,
       text: string,
     ) => {
+      // Judge the reply against the plan as it will be once the tutor's
+      // chosen move is adopted, never against a move code did not allow.
+      const move = typeof value === "string" ? undefined : value.move;
+      let target = next;
+      const moveChecks: string[] = [];
+      if (move && move !== "follow_plan") {
+        target = structuredClone(next);
+        try {
+          applyTutorMove(target, move);
+        } catch {
+          moveChecks.push("move_not_allowed");
+          target = next;
+        }
+      }
       const steps =
         typeof value !== "string" && value.steps
-          ? (value.steps = prepareTeachingSteps(next, value.steps))
+          ? (value.steps = prepareTeachingSteps(target, value.steps))
           : undefined;
-      const checks = responseQuality(next, text, {
-        sketchNumbers: steps ? sketchNumbers(stepSketches(steps)) : [],
-      });
+      const checks = [
+        ...moveChecks,
+        ...responseQuality(target, text, {
+          sketchNumbers: steps ? sketchNumbers(stepSketches(steps)) : [],
+        }),
+      ];
       if (steps) {
         try {
           checkedTeachingActions(
-            next,
+            target,
             steps,
             renderInput.boardContext!.candidates,
           );
@@ -456,7 +485,7 @@ async function renderConversationSpeech(
         ...renderInput,
         correction: {
           checks,
-          instruction: `${sketchProblems.length ? `Fix or drop these whiteboard sketches: ${sketchProblems.join("; ")}. ` : ""}Repair these failures once. Stay within ${plan.speechBudget.explanationWords} explanation words plus the exact requiredQuestion, if any. Use the active task and approved response plan. Keep its question, quantities and teaching method. Remove stock or repeated openings; begin with useful content. Do not recycle an earlier explanation.`,
+          instruction: `${sketchProblems.length ? `Fix or drop these whiteboard sketches: ${sketchProblems.join("; ")}. ` : ""}${checks.includes("move_not_allowed") ? `Choose move from responsePlan.dialogue.allowedMoves (${(next.teaching?.dialogue?.plan?.allowedMoves ?? []).join(", ") || "none: use follow_plan"}). ` : ""}${checks.some((c) => c.includes("check_question")) ? "A check_understanding reply ends with exactly one short question of your own that tests the connection; it is not the task and not 'does that make sense'. " : ""}Repair these failures once. Stay within ${plan.speechBudget.explanationWords} explanation words plus the exact requiredQuestion, if any. Use the active task and approved response plan. Keep its question, quantities and teaching method. Remove stock or repeated openings; begin with useful content. Do not recycle an earlier explanation.`,
         },
       });
       speech = typeof rendered === "string" ? rendered : rendered.speech;
@@ -478,6 +507,10 @@ async function renderConversationSpeech(
       version: next.version,
       spokenText: speech,
       quality,
+      move:
+        !checks.length && typeof rendered !== "string"
+          ? rendered.move
+          : undefined,
       teaching:
         !checks.length && typeof rendered !== "string" && rendered.steps
           ? {

@@ -99,6 +99,8 @@ export function tutorSpeechBudget(input: {
   if (input.intent === "wait") words = 12;
   if (["answer", "correction", "resume"].includes(input.intent) && !explanation)
     words = 25;
+  // A check question usually needs one short teaching sentence before it.
+  if (input.mode === "check_understanding") words = 45;
   if (depth === "detailed" && explanation) words = 180;
   if (depth === "brief") words = Math.min(words, 35);
   if (input.grade !== undefined && input.grade <= 3 && words > 35)

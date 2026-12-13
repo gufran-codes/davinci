@@ -11,7 +11,7 @@ export function closedTeachingSteps(
 ) {
   if (snapshot.length > 32000) throw Error("Teaching envelope too large");
   const header = snapshot.match(
-    /^\s*\{\s*"questionId"\s*:\s*("(?:[^"\\]|\\.)*")\s*,\s*"strategyId"\s*:\s*("(?:[^"\\]|\\.)*")\s*,\s*"steps"\s*:\s*\[/,
+    /^\s*\{\s*"questionId"\s*:\s*("(?:[^"\\]|\\.)*")\s*,\s*"strategyId"\s*:\s*("(?:[^"\\]|\\.)*")\s*,(?:\s*"move"\s*:\s*"[a-z_]+"\s*,)?\s*"steps"\s*:\s*\[/,
   );
   if (!header) return [];
   if (
@@ -56,4 +56,11 @@ export function closedTeachingSteps(
     start = delimiter + 1;
   }
   return steps;
+}
+
+/** The move a streamed reply declared before its first step, if any. */
+export function streamedMove(snapshot: string) {
+  return snapshot.match(
+    /^\s*\{\s*"questionId"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*"strategyId"\s*:\s*"(?:[^"\\]|\\.)*"\s*,\s*"move"\s*:\s*"([a-z_]+)"/,
+  )?.[1];
 }
