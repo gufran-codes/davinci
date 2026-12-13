@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { layoutSketch } from "./sketch-layout";
 import type { CanvasAction } from "./whiteboard";
 
 export const boardFocusSchema = z.object({
@@ -115,6 +116,14 @@ export function describeVisual(
       return `Displayed calculation changed from ${a.from} to ${a.to}.`;
     case "writeText":
       return `Board note: ${a.text}`;
+    case "drawSketch":
+      return `Tutor sketch. ${layoutSketch(a.block).label}.`;
+    case "markSketch": {
+      const source = actions.find(
+        (s) => s.id === a.targetId && s.type === "drawSketch",
+      );
+      return source && describeVisual(source, part, actions);
+    }
     default:
       return undefined;
   }

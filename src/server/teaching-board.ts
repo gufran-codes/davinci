@@ -102,5 +102,6 @@ export function checkedTeachingActions(
     turnId: s.conversation!.turnId,
     canDraw: canDrawForTurn(s),
     preserveExisting: Boolean(s.teaching?.visualFocus),
+    answerRevealed: Boolean(s.teaching?.revealedAnswer),
   });
 }

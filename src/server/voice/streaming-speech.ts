@@ -6,7 +6,11 @@ import {
 } from "../../lib/conversation/grounding";
 import { replaceTutorSpeech } from "../conversation";
 import { HttpError, sessionById } from "../repository";
-import type { TeachingStep } from "../../lib/teaching/teaching-step";
+import {
+  stepSketches,
+  type TeachingStep,
+} from "../../lib/teaching/teaching-step";
+import { sketchNumbers } from "../../lib/teaching/sketch";
 import {
   teachingBoardContext,
   checkedTeachingActions,
@@ -66,7 +70,10 @@ export async function streamTutorSpeech(
       if (!completeSpeechChunk(chunk.speech, requiredQuestion))
         throw Error("incomplete_speech_chunk");
       const candidate = prefix ? `${prefix} ${chunk.speech}` : chunk.speech;
-      const checks = responseQuality(next, candidate, { partial: true });
+      const checks = responseQuality(next, candidate, {
+        partial: true,
+        sketchNumbers: sketchNumbers(stepSketches([...steps, chunk])),
+      });
       if (checks.length) {
         failures.push(...checks);
         throw Error("stream_quality_failed");
@@ -78,7 +85,9 @@ export async function streamTutorSpeech(
     if (!prefix || final !== prefix) throw Error("stream_final_mismatch");
     if (presentation.boardLesson && !steps.some((step) => step.board))
       throw Error("requested_whiteboard_missing");
-    const checks = responseQuality(next, prefix);
+    const checks = responseQuality(next, prefix, {
+      sketchNumbers: sketchNumbers(stepSketches(steps)),
+    });
     if (checks.length) {
       failures.push(...checks);
       throw Error("stream_final_quality_failed");
@@ -125,7 +134,9 @@ export async function streamTutorSpeech(
         ? `${prefix} ${requiredQuestion}`
         : prefix;
     if (
-      !responseQuality(next, finished).length &&
+      !responseQuality(next, finished, {
+        sketchNumbers: sketchNumbers(stepSketches(steps)),
+      }).length &&
       (!presentation.boardLesson || steps.some((step) => step.board))
     ) {
       if (finished !== prefix)

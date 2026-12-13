@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Visual } from "../types";
 import { sourceVisuals } from "./source-diagram";
 import { transformationSchemas } from "./visual-transformations";
+import { sketchBlockSchema } from "./sketch";
 const point = z.tuple([z.number().min(0).max(800), z.number().min(0).max(400)]);
 export const boardObjectSchema = z.object({
   id: z.string().max(80),
@@ -214,6 +215,17 @@ export const canvasActionSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("clearCanvas"),
     ...tutorAction,
+  }),
+  z.object({
+    type: z.literal("drawSketch"),
+    ...tutorAction,
+    block: sketchBlockSchema,
+  }),
+  z.object({
+    type: z.literal("markSketch"),
+    ...tutorAction,
+    targetId: z.string().min(1).max(80),
+    item: z.number().int().min(0).max(9),
   }),
 ]);
 export const whiteboardActionSchema = canvasActionSchema;

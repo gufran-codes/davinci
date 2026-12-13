@@ -8,8 +8,11 @@ import { closedTeachingSteps } from "../lib/conversation/teaching-step-stream";
 import {
   teachingResponseSchema,
   teachingStepInstructions,
+  stepSketches,
+  SketchError,
   type TeachingStep,
 } from "../lib/teaching/teaching-step";
+import { sketchNumbers } from "../lib/teaching/sketch";
 import {
   teachingBoardContext,
   checkedTeachingActions,
@@ -413,21 +416,28 @@ async function renderConversationSpeech(
       );
     let rendered = await speechRenderer.render(renderInput);
     let speech = typeof rendered === "string" ? rendered : rendered.speech;
+    let sketchProblems: string[] = [];
     const check = (
       value: Awaited<ReturnType<ConversationSpeaker["render"]>>,
       text: string,
     ) => {
-      const checks = responseQuality(next, text);
-      if (typeof value !== "string" && value.steps) {
-        value.steps = prepareTeachingSteps(next, value.steps);
+      const steps =
+        typeof value !== "string" && value.steps
+          ? (value.steps = prepareTeachingSteps(next, value.steps))
+          : undefined;
+      const checks = responseQuality(next, text, {
+        sketchNumbers: steps ? sketchNumbers(stepSketches(steps)) : [],
+      });
+      if (steps) {
         try {
           checkedTeachingActions(
             next,
-            value.steps,
+            steps,
             renderInput.boardContext!.candidates,
           );
-        } catch {
+        } catch (error) {
           checks.push("invalid_teaching_step");
+          if (error instanceof SketchError) sketchProblems = error.problems;
         }
       }
       if (
@@ -446,7 +456,7 @@ async function renderConversationSpeech(
         ...renderInput,
         correction: {
           checks,
-          instruction: `Repair these failures once. Stay within ${plan.speechBudget.explanationWords} explanation words plus the exact requiredQuestion, if any. Use the active task and approved response plan. Keep its question, quantities and teaching method. Remove stock or repeated openings; begin with useful content. Do not recycle an earlier explanation.`,
+          instruction: `${sketchProblems.length ? `Fix or drop these whiteboard sketches: ${sketchProblems.join("; ")}. ` : ""}Repair these failures once. Stay within ${plan.speechBudget.explanationWords} explanation words plus the exact requiredQuestion, if any. Use the active task and approved response plan. Keep its question, quantities and teaching method. Remove stock or repeated openings; begin with useful content. Do not recycle an earlier explanation.`,
         },
       });
       speech = typeof rendered === "string" ? rendered : rendered.speech;

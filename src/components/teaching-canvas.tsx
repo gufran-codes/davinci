@@ -420,6 +420,8 @@ export function TeachingCanvas({
             "drawDataBar",
             "drawTimelineEvent",
             "showAtomModel",
+            "drawSketch",
+            "markSketch",
           ].includes(a.type),
       ) && (
         <DynamicMathCanvas

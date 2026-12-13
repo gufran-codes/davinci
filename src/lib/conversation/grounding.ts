@@ -5,6 +5,7 @@ import type { UnderstoodTurn } from "./intent";
 import { dialogueStyleChecks } from "../teaching/speech";
 import { tutorSpeechBudget } from "../teaching/response-budget";
 import type { ConversationPresentation } from "../teaching/types";
+import { sketchNumbers } from "../teaching/sketch";
 
 /** A snapshot of the task the child actually answered, before assessment moves on. */
 export function taskSnapshot(s: LearningSession) {
@@ -144,7 +145,7 @@ export function textSimilarity(a: string, b: string) {
 export function responseQuality(
   s: LearningSession,
   speech: string,
-  options: { partial?: boolean } = {},
+  options: { partial?: boolean; sketchNumbers?: string[] } = {},
 ) {
   const plan = responsePlan(s),
     checks: string[] = [];
@@ -291,7 +292,17 @@ export function responseQuality(
     s.question.subject === "Math" &&
     !["tangent", "social"].includes(plan.dialogue?.mode ?? "")
   ) {
-    const allowed = new Set(context.match(/\d+(?:\.\d+)?/g) ?? []);
+    // Numbers in a checked board sketch (this reply's or one already on the
+    // board) have passed arithmetic checks, so speech may refer to them.
+    const drawn = [
+      ...(s.conversation?.boardBase ?? []),
+      ...(s.conversation?.canvasActions ?? []),
+    ].flatMap((a) => (a.type === "drawSketch" ? [a.block] : []));
+    const allowed = new Set([
+      ...(context.match(/\d+(?:\.\d+)?/g) ?? []),
+      ...sketchNumbers(drawn),
+      ...(options.sketchNumbers ?? []),
+    ]);
     if ((text.match(/\d+(?:\.\d+)?/g) ?? []).some((n) => !allowed.has(n)))
       checks.push("unplanned_quantity");
   }

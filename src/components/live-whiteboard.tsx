@@ -7,6 +7,7 @@ import {
   type CSSProperties,
 } from "react";
 import type { CanvasAction } from "@/lib/teaching/whiteboard";
+import { SketchBoard } from "./sketch-board";
 import styles from "./live-whiteboard.module.css";
 import { SourceScenes } from "./source-scenes";
 import { HandwrittenNote } from "./handwritten-note";
@@ -199,6 +200,7 @@ export function LiveWhiteboard({
   const active = new Set(actions.map((a) => a.id));
   return (
     <div className={styles.surface}>
+      <SketchBoard actions={actions} onInspect={onInspect} />
       <SourceScenes actions={actions} plan={plan} onInspect={onInspect} />
       {actions.map((action) =>
         action.type === "showAtomModel" ? (

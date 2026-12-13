@@ -1,7 +1,8 @@
 import { alignWhiteboard } from "../lib/teaching/whiteboard-playback";
 import { prepareBoardLesson } from "../lib/teaching/board-lesson";
 import { checkedTeachingActions, retainTeachingBoard } from "./teaching-board";
-import type { TeachingStep } from "../lib/teaching/teaching-step";
+import { stepSketches, type TeachingStep } from "../lib/teaching/teaching-step";
+import { sketchNumbers } from "../lib/teaching/sketch";
 import type { CanvasAction } from "../lib/teaching/whiteboard";
 import type { BoardFocus } from "../lib/teaching/visual-reference";
 import { resolveVisualFocus, visualQuestion } from "./visual-focus";
@@ -406,6 +407,7 @@ export function replaceTutorSpeech(
         );
       const checks = responseQuality(s, input.spokenText, {
         partial: input.stream.status !== "complete",
+        sketchNumbers: sketchNumbers(stepSketches(input.teaching?.steps ?? [])),
       });
       if (checks.length)
         throw new HttpError(422, "Speech did not pass the response checks.");
