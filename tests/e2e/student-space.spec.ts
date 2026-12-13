@@ -81,9 +81,7 @@ test("student space: subject search, persistent schedule, saved lesson and respo
   await page.getByRole("button", { name: "Start today’s lesson" }).click();
   const { session: startedSession } = await (await started).json();
   await expect(page).toHaveURL(/\/session$/);
-  await expect(
-    page.getByRole("button", { name: "Start talking" }),
-  ).toBeVisible();
+  await expect(page.getByLabel("Current problem")).toBeVisible();
   await page
     .getByRole("link", { name: "Take a break — your place is saved" })
     .click();
@@ -136,8 +134,9 @@ test("student space: subject search, persistent schedule, saved lesson and respo
     .locator("summary")
     .filter({ hasText: "Review the conversation" })
     .click();
+  // Finishing records the request itself, not an invented reflection.
   await expect(
-    page.getByText("A little clearer", { exact: true }),
+    page.getByText("Finish the session.", { exact: true }),
   ).toBeVisible();
   await expect(
     page.getByText("Da Vinci · Written reply", { exact: true }).first(),

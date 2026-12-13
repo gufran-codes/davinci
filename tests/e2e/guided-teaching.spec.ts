@@ -42,9 +42,10 @@ test("guided teaching keeps the active step on the canvas across reloads", async
   await expect(
     board.getByText("What number multiplies 2 to make 4?", { exact: true }),
   ).toBeVisible();
+  // The full-problem choices stay available during a guided step.
   await expect(
-    page.getByRole("heading", { name: "Which choice fits best?" }),
-  ).toHaveCount(0);
+    page.getByRole("heading", { name: "Choices for the full problem" }),
+  ).toBeVisible();
   await say("three");
   await expect(
     board.getByText("What number multiplies 2 to make 4?", { exact: true }),
@@ -62,7 +63,7 @@ test("guided teaching keeps the active step on the canvas across reloads", async
     .click();
   await say("two");
   await expect(
-    page.getByRole("heading", { name: "Which choice fits best?" }),
+    page.getByRole("heading", { name: "Choose your answer" }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: /B 2\/4/ })).toBeVisible();
 });
