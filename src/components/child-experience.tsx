@@ -29,6 +29,7 @@ import {
 } from "./voice";
 import { MathVisual } from "./math-visuals";
 import { concepts } from "@/lib/curriculum";
+import type { Subject } from "@/lib/types";
 export function StartLesson({
   conceptId,
   childId,
@@ -499,7 +500,23 @@ export function Lesson({ initial }: { initial: PublicSession }) {
     </div>
   );
 }
-export function Homework({ childId }: { childId: string }) {
+export function Homework({
+  childId,
+  grade,
+  subjects,
+}: {
+  childId: string;
+  grade: number;
+  subjects: Subject[];
+}) {
+  // Offer only skills the server will accept: the child's grade and subjects.
+  const enabled: Subject[] = subjects.length ? subjects : ["Math"];
+  const options = concepts.filter(
+    (c) =>
+      enabled.includes(c.subject) &&
+      c.gradeBand[0] <= grade &&
+      c.gradeBand[1] >= grade,
+  );
   const [preview, setPreview] = useState(""),
     [file, setFile] = useState<File | null>(null),
     [result, setResult] = useState<{
@@ -524,7 +541,10 @@ export function Homework({ childId }: { childId: string }) {
         manual: boolean;
       }>(`/api/children/${childId}/homework`, data);
       setResult(r);
-      setSelected(r.conceptId ?? "");
+      // A detected skill outside the child's grade is left for them to choose.
+      setSelected(
+        options.some((c) => c.id === r.conceptId) ? r.conceptId! : "",
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -602,7 +622,7 @@ export function Homework({ childId }: { childId: string }) {
             Your photo is saved privately.
           </p>
           <label>
-            {result.manual
+            {!options.some((c) => c.id === result.conceptId)
               ? "Which idea is this homework about?"
               : "This looks like the idea below. Does that fit?"}
             <select
@@ -612,7 +632,7 @@ export function Homework({ childId }: { childId: string }) {
               <option value="" disabled>
                 Choose a math idea
               </option>
-              {concepts.map((c) => (
+              {options.map((c) => (
                 <option value={c.id} key={c.id}>
                   {c.name}
                 </option>

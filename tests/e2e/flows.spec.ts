@@ -123,7 +123,10 @@ test("signup → child → conversational diagnostic → lesson → homework →
     .setInputFiles("public/icon-192.png");
   await page.getByRole("button", { name: "Find what to practice" }).click();
   await expect(page.getByText("Your photo is saved privately.")).toBeVisible();
-  await page.getByRole("combobox").selectOption("adding_unlike");
+  // Only skills from the child's grade are offered (adding_unlike is Grade 5).
+  const skill = page.getByRole("combobox");
+  await expect(skill.locator('option[value="adding_unlike"]')).toHaveCount(0);
+  await skill.selectOption("equivalent_fractions");
   result = page.waitForResponse(
     (response) =>
       response.url().endsWith(`/children/${childId}/sessions`) &&
@@ -152,7 +155,8 @@ test("signup → child → conversational diagnostic → lesson → homework →
   await expect(
     page.getByRole("heading", { name: "Robin’s learning" }),
   ).toBeVisible();
-  await expect(page.getByText("Completed this week")).toBeVisible();
+  // The parent overview shows the practice recorded in earlier sessions.
+  await expect(page.getByText(/^Last practiced: /)).toBeVisible();
 });
 
 test("demo evidence changes teaching; all target widths avoid overflow", async ({

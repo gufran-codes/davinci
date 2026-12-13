@@ -20,10 +20,17 @@ test("guided teaching keeps the active step on the canvas across reloads", async
   );
   expect(created.ok()).toBeTruthy();
   await page.goto(`/learn/${child.id}/session`);
-  await page
-    .getByRole("button", { name: "Type an answer", exact: true })
-    .click();
   const input = page.getByLabel("Your answer or question");
+  // A failed voice connection may reveal the text controls on its own.
+  const openText = () =>
+    expect(async () => {
+      if (!(await input.isVisible()))
+        await page
+          .getByRole("button", { name: "Type an answer", exact: true })
+          .click({ timeout: 2000 });
+      await expect(input).toBeVisible({ timeout: 1000 });
+    }).toPass();
+  await openText();
   const board = page.getByRole("region", {
     name: "Teaching canvas",
     exact: true,
@@ -58,9 +65,7 @@ test("guided teaching keeps the active step on the canvas across reloads", async
   await expect(
     board.getByText(/Multiply the numerator 1 by the same factor 2/),
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Type an answer", exact: true })
-    .click();
+  await openText();
   await say("two");
   await expect(
     page.getByRole("heading", { name: "Choose your answer" }),

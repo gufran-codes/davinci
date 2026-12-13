@@ -64,7 +64,11 @@ export default async function ChildPage({
         </ButtonLink>
       </div>
     ) : (
-      <Homework childId={child.id} />
+      <Homework
+        childId={child.id}
+        grade={child.grade}
+        subjects={child.subjects}
+      />
     );
   else if (path[0] === "complete") {
     if (!last) redirect(`/learn/${child.id}`);

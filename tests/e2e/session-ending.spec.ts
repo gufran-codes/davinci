@@ -78,10 +78,14 @@ test("natural stop command recovers a lost completion response without leaving a
     await route.abort("failed");
   });
   const input = page.getByRole("textbox", { name: "Your answer or question" });
-  if (!(await input.isVisible()))
-    await page
-      .getByRole("button", { name: "Type an answer", exact: true })
-      .click();
+  // A failed voice connection may reveal the text controls on its own.
+  await expect(async () => {
+    if (!(await input.isVisible()))
+      await page
+        .getByRole("button", { name: "Type an answer", exact: true })
+        .click({ timeout: 2000 });
+    await expect(input).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await input.fill("Can we stop now?");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page).toHaveURL(/\/complete$/);
