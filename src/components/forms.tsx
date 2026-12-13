@@ -2,7 +2,26 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowRight, LoaderCircle, LogOut, Plus } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  Calculator,
+  Check,
+  FlaskConical,
+  Globe2,
+  LoaderCircle,
+  LogOut,
+  Plus,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
+import parentForms from "./parent-settings.module.css";
+const subjectIcons = {
+  Math: Calculator,
+  English: BookOpen,
+  Science: FlaskConical,
+  "Social Studies": Globe2,
+};
 export async function api<T = Record<string, unknown>>(
   url: string,
   data?: unknown,
@@ -153,10 +172,14 @@ export function SignOut() {
           }
         }}
       >
-        <LogOut size={17} />
+        <LogOut size={16} aria-hidden="true" />
         Sign out
       </button>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
     </>
   );
 }
@@ -186,8 +209,8 @@ export function ChildForm() {
     }
   }
   return (
-    <form className="form-stack" onSubmit={submit}>
-      <label>
+    <form className={`form-stack ${parentForms.onboard}`} onSubmit={submit}>
+      <label className={parentForms.stackField}>
         What should we call your child?
         <input
           name="nickname"
@@ -197,8 +220,8 @@ export function ChildForm() {
           autoComplete="off"
         />
       </label>
-      <div className="form-row grade-first-row">
-        <label>
+      <div className={parentForms.pair}>
+        <label className={parentForms.stackField}>
           Age
           <select name="age" defaultValue="9">
             {Array.from({ length: 11 }, (_, i) => i + 6).map((n) => (
@@ -206,8 +229,10 @@ export function ChildForm() {
             ))}
           </select>
         </label>
-        <label>
-          <span className="form-step">1</span> Choose their grade
+        <label className={parentForms.stackField}>
+          <span>
+            <span className={parentForms.step}>1</span> Choose their grade
+          </span>
           <select
             name="grade"
             value={grade}
@@ -222,32 +247,52 @@ export function ChildForm() {
         </label>
       </div>
       {grade > 5 && (
-        <p className="small muted">
+        <p className={parentForms.formNote}>
           Grade {grade} includes US standards-referenced practice in all four
           subjects. This growing lesson collection is pending educator review.
         </p>
       )}
-      <fieldset className="subject-picker">
+      <fieldset className={parentForms.chips}>
         <legend>
-          <span className="form-step">2</span> Choose Grade {grade} subjects
+          <span className={parentForms.step}>2</span> Choose Grade {grade}{" "}
+          subjects
         </legend>
-        <p className="small muted subject-picker-help">
+        <p className={parentForms.formNote}>
           Da Vinci will stay within this grade for new learning and can revisit
           earlier foundations when needed.
         </p>
-        {["Math", "English", "Science", "Social Studies"].map((subject) => (
-          <label className="check-label" key={subject}>
-            <input
-              type="checkbox"
-              name="subjects"
-              value={subject}
-              defaultChecked={subject === "Math"}
-            />
-            {subject}
-          </label>
-        ))}
+        <div className={parentForms.chipGrid}>
+          {(["Math", "English", "Science", "Social Studies"] as const).map(
+            (subject) => {
+              const Icon = subjectIcons[subject];
+              return (
+                <label
+                  className={parentForms.chip}
+                  key={subject}
+                  data-subject={subject}
+                >
+                  <input
+                    type="checkbox"
+                    name="subjects"
+                    value={subject}
+                    defaultChecked={subject === "Math"}
+                  />
+                  <span className={parentForms.rowTile}>
+                    <Icon size={15} strokeWidth={1.7} aria-hidden="true" />
+                  </span>
+                  {subject}
+                  <Check
+                    size={15}
+                    className={parentForms.chipCheck}
+                    aria-hidden="true"
+                  />
+                </label>
+              );
+            },
+          )}
+        </div>
       </fieldset>
-      <label>
+      <label className={parentForms.stackField}>
         What would you most like help with?
         <select name="goal">
           {[
@@ -262,7 +307,8 @@ export function ChildForm() {
           ))}
         </select>
       </label>
-      <p className="small muted">
+      <p className={parentForms.privacyNote}>
+        <ShieldCheck size={15} aria-hidden="true" />
         No child email, full name, or date of birth needed.
       </p>
       {error && (
@@ -270,7 +316,7 @@ export function ChildForm() {
           {error}
         </p>
       )}
-      <button disabled={busy} className="button">
+      <button disabled={busy} className="button large-button">
         {busy ? (
           "Creating a little space to learn…"
         ) : (
@@ -287,44 +333,51 @@ export function DeleteAccount() {
   const [confirm, setConfirm] = useState(false),
     [error, setError] = useState("");
   return (
-    <div>
+    <div className={parentForms.deleteAccount}>
       {confirm ? (
-        <>
+        <div className={parentForms.confirm}>
           <p>
             This permanently removes your account, child profiles, photos, and
             learning history.
           </p>
-          <button
-            className="button danger"
-            onClick={async () => {
-              try {
-                await api("/api/account", undefined, "DELETE");
-                window.location.replace(
-                  new URL("/", window.location.origin).href,
-                );
-              } catch (e) {
-                setError((e as Error).message);
-              }
-            }}
-          >
-            Permanently delete my account
-          </button>
-          <button
-            className="button secondary"
-            onClick={() => setConfirm(false)}
-          >
-            Keep account
-          </button>
-        </>
+          <div className={parentForms.confirmActions}>
+            <button
+              className="button danger"
+              onClick={async () => {
+                try {
+                  await api("/api/account", undefined, "DELETE");
+                  window.location.replace(
+                    new URL("/", window.location.origin).href,
+                  );
+                } catch (e) {
+                  setError((e as Error).message);
+                }
+              }}
+            >
+              Permanently delete my account
+            </button>
+            <button
+              className="button secondary"
+              onClick={() => setConfirm(false)}
+            >
+              Keep account
+            </button>
+          </div>
+        </div>
       ) : (
         <button
           className="text-button danger-text"
           onClick={() => setConfirm(true)}
         >
+          <Trash2 size={15} aria-hidden="true" />
           Delete account and all family data
         </button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

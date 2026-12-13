@@ -14,7 +14,7 @@ import {
   MicOff,
   Keyboard,
   Volume2,
-  Leaf,
+  ArrowLeft,
   ArrowRight,
   Pause,
   LoaderCircle,
@@ -22,6 +22,7 @@ import {
 import type { PublicSession } from "@/server/provider";
 import { api } from "./forms";
 import { SharedWhiteboard } from "./shared-whiteboard";
+import { BrandMark } from "./ui";
 import { TeachingCanvas } from "./teaching-canvas";
 import type { BoardFocus } from "@/lib/teaching/visual-reference";
 import { latencyRows } from "@/lib/voice-latency";
@@ -396,12 +397,35 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
     complete = session.state === "COMPLETE",
     reviewing = session.state === "SESSION_REVIEW";
   return (
-    <div className="conversation-layout">
+    <div
+      className="conversation-layout"
+      data-subject={session.question.subject}
+    >
       <div className="conversation-top">
-        <span>
-          <Leaf size={17} /> A tutor that learns your way
+        <Link
+          className="lesson-exit"
+          href={`/learn/${session.childId}`}
+          onClick={disconnect}
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+          Take a break
+          <span className="lesson-exit-extra"> — your place is saved</span>
+        </Link>
+        <span className="lesson-chip">
+          <span className="lesson-chip-dot" aria-hidden="true" />
+          {session.question.subject}
+          <span className="lesson-chip-meta">
+            · About 10–20 minutes · Your pace
+          </span>
         </span>
-        <span>About 10–20 minutes · Your pace</span>
+        <button
+          className="lesson-finish"
+          disabled={finishing || complete}
+          aria-busy={finishing}
+          onClick={() => void finish()}
+        >
+          {finishing ? "Saving your lesson…" : "Finish session"}
+        </button>
       </div>
       <div className="conversation-workspace">
         <div className="conversation-main">
@@ -666,7 +690,7 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
             aria-hidden
           >
             <div className="orb-core">
-              <Leaf size={31} />
+              <BrandMark size={28} />
               <span className="voice-wave">
                 <b />
                 <b />
@@ -853,19 +877,6 @@ export function ConversationLesson({ initial }: { initial: PublicSession }) {
             </details>
           )}
         </aside>
-      </div>
-      <div className="conversation-bottom">
-        <Link href={`/learn/${session.childId}`} onClick={disconnect}>
-          Take a break — your place is saved
-        </Link>
-        <button
-          className="text-button"
-          disabled={finishing || complete}
-          aria-busy={finishing}
-          onClick={() => void finish()}
-        >
-          {finishing ? "Saving your lesson…" : "Finish session"}
-        </button>
       </div>
     </div>
   );

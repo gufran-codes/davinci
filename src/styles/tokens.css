@@ -1,0 +1,161 @@
+/*
+ * Da Vinci design tokens.
+ *
+ * Direction: "a sketchbook in a glass studio". Warm paper surfaces, near-black
+ * graphite ink, one deep evergreen brand color, and four subject hues that
+ * work as wayfinding for children. Depth comes from layered, very soft
+ * shadows and hairlines rather than heavy borders. Everything below is the
+ * single source of truth; components should never hardcode a color.
+ */
+:root {
+  /* Typefaces (set by next/font in app/layout.tsx) */
+  --font-display: var(--font-fraunces), "Iowan Old Style", Georgia, serif;
+  --font-text:
+    var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+    sans-serif;
+
+  /* Neutrals: warm paper → graphite */
+  --paper: #f6f4ef;
+  --paper-deep: #efece4;
+  --surface: #ffffff;
+  --surface-raised: #fffffe;
+  --surface-sunken: #faf9f6;
+  --ink: #1b1c19;
+  --ink-2: #3d3e39;
+  --ink-3: #6c6c64;
+  --ink-4: #9b9a91;
+  --hairline: rgb(27 28 25 / 0.08);
+  --hairline-strong: rgb(27 28 25 / 0.14);
+  --scrim: rgb(27 28 25 / 0.36);
+
+  /* Brand: evergreen */
+  --brand-50: #eef5f0;
+  --brand-100: #d9e9de;
+  --brand-300: #8fbc9f;
+  --brand-500: #2f7550;
+  --brand-600: #23603f;
+  --brand-700: #1a4b31;
+  --brand-900: #0f2d1e;
+  --on-brand: #fbfaf5;
+
+  /* Accent: sanguine (Leonardo's red chalk). Celebration and emphasis only. */
+  --accent: #d0613d;
+  --accent-soft: #fbece5;
+
+  /* Subjects: wayfinding hues, each with a tint and a deep tone */
+  --math: #3b5bdb;
+  --math-tint: #edf1fe;
+  --math-deep: #23389a;
+  --english: #c8553d;
+  --english-tint: #fcefea;
+  --english-deep: #8c3522;
+  --science: #12876b;
+  --science-tint: #e6f5ef;
+  --science-deep: #0b5a47;
+  --social: #b7801c;
+  --social-tint: #fbf3e1;
+  --social-deep: #7a5410;
+
+  /* Feedback */
+  --success: #23814f;
+  --success-soft: #e8f5ec;
+  --warning: #a86a07;
+  --warning-soft: #fdf3dd;
+  --danger: #b8392b;
+  --danger-soft: #fdecea;
+
+  /* Type scale (1.2 minor third, fluid at the top) */
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13.5px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-2xl: clamp(22px, 1.6vw + 12px, 26px);
+  --text-3xl: clamp(26px, 2.2vw + 12px, 34px);
+  --text-4xl: clamp(32px, 3vw + 14px, 48px);
+  --text-5xl: clamp(40px, 4.6vw + 12px, 72px);
+  --leading-tight: 1.08;
+  --leading-snug: 1.3;
+  --leading-body: 1.55;
+  --tracking-display: -0.025em;
+  --tracking-tight: -0.012em;
+  --tracking-caps: 0.08em;
+
+  /* Spacing (4px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+
+  /* Shape */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  /* Depth: layered, low-opacity, slightly warm */
+  --shadow-1: 0 1px 1px rgb(40 32 18 / 0.04), 0 1px 3px rgb(40 32 18 / 0.05);
+  --shadow-2:
+    0 1px 2px rgb(40 32 18 / 0.04), 0 4px 12px rgb(40 32 18 / 0.06),
+    0 12px 32px -8px rgb(40 32 18 / 0.08);
+  --shadow-3:
+    0 2px 4px rgb(40 32 18 / 0.04), 0 12px 28px rgb(40 32 18 / 0.08),
+    0 32px 64px -16px rgb(40 32 18 / 0.14);
+  --ring: 0 0 0 3px rgb(47 117 80 / 0.28);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+  --dur-slow: 420ms;
+
+  /* Layout */
+  --sidebar-width: 264px;
+  --content-max: 1180px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+  }
+}
+
+/* Subject theming: any element with data-subject exposes --hue/--hue-tint/--hue-deep */
+[data-subject] {
+  --hue: var(--brand-500);
+  --hue-tint: var(--brand-50);
+  --hue-deep: var(--brand-700);
+}
+[data-subject="Math"] {
+  --hue: var(--math);
+  --hue-tint: var(--math-tint);
+  --hue-deep: var(--math-deep);
+}
+[data-subject="English"] {
+  --hue: var(--english);
+  --hue-tint: var(--english-tint);
+  --hue-deep: var(--english-deep);
+}
+[data-subject="Science"] {
+  --hue: var(--science);
+  --hue-tint: var(--science-tint);
+  --hue-deep: var(--science-deep);
+}
+[data-subject="Social Studies"] {
+  --hue: var(--social);
+  --hue-tint: var(--social-tint);
+  --hue-deep: var(--social-deep);
+}

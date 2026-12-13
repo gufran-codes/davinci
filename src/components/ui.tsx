@@ -1,11 +1,27 @@
 import Link from "next/link";
 import { ArrowUpRight, Leaf } from "lucide-react";
 import { ReactNode } from "react";
+/** A compass arc with a point of curiosity: an open, still-being-drawn circle. */
+export function BrandMark({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
+      <path
+        d="M15.2 6.1A6.6 6.6 0 1 0 16.6 10"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+      />
+      <circle cx="16.3" cy="5.2" r="1.7" fill="currentColor" />
+      <circle cx="10" cy="10" r="1.25" fill="currentColor" opacity="0.55" />
+    </svg>
+  );
+}
 export function Brand({ small = false }: { small?: boolean }) {
   return (
     <Link className={`brand ${small ? "small" : ""}`} href="/">
       <span className="brand-mark">
-        <Leaf size={22} strokeWidth={1.8} />
+        <BrandMark size={small ? 16 : 18} />
       </span>
       da vinci<span className="brand-dot">.</span>
     </Link>
